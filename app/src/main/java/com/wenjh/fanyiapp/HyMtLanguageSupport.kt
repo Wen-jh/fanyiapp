@@ -65,6 +65,7 @@ object HyMtLanguageSupport {
         LanguageOption("ms", "Malay", "Malay", "马来语"),
         LanguageOption("mr", "Marathi", "Marathi", "马拉地语", OcrScript.DEVANAGARI, TextScript.DEVANAGARI),
         LanguageOption("mn", "Mongolian", "Mongolian", "蒙古语", OcrScript.LATIN, TextScript.CYRILLIC),
+        LanguageOption("ne", "Nepali", "Nepali", "尼泊尔语", OcrScript.DEVANAGARI, TextScript.DEVANAGARI),
         LanguageOption("fa", "Persian", "Persian", "波斯语", OcrScript.LATIN, TextScript.ARABIC),
         LanguageOption("pl", "Polish", "Polish", "波兰语"),
         LanguageOption("pt", "Portuguese", "Portuguese", "葡萄牙语"),
@@ -161,7 +162,7 @@ object HyMtLanguageSupport {
 
             "he" -> counts.hebrew > 0
 
-            "hi", "mr" -> counts.devanagari > 0
+            "hi", "mr", "ne" -> counts.devanagari > 0
             "bn" -> counts.bengali > 0
             "gu" -> counts.gujarati > 0
             "ta" -> counts.tamil > 0

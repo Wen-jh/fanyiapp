@@ -9,6 +9,7 @@ captures/
 .cxx/
 _artifacts/
 app/src/main/assets/hy_mt/*
+app/src/main/assets/indic-trans2/*
 app/src/main/assets/tts/*
 app/src/main/assets/asr/*
 app/libs/*.aar

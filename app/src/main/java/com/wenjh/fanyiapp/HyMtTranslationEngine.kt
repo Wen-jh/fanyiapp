@@ -59,7 +59,7 @@ internal class HyMtTranslationEngine(
 
     companion object {
         internal fun splitForTranslation(
-            text: String, maxCharsPerSegment: Int = 240
+            text: String, maxCharsPerSegment: Int = 240, extraSentenceEndings: String = ""
         ): List<TranslationSegment> = buildList {
             require(maxCharsPerSegment >= 2)
             val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
@@ -71,7 +71,9 @@ internal class HyMtTranslationEngine(
                     if (end < paragraph.length) {
                         val low = start + maxCharsPerSegment / 2
                         val positions = end - 1 downTo low
-                        val boundary = positions.firstOrNull { paragraph[it] in "\n.!?。！？;；" }
+                        val boundary = positions.firstOrNull {
+                            paragraph[it] in "\n.!?。！？;；" || paragraph[it] in extraSentenceEndings
+                        }
                             ?: positions.firstOrNull { paragraph[it] in ",，:：、 " }
                         if (boundary != null) end = boundary + 1
                         if (paragraph[end - 1].isHighSurrogate()) end--

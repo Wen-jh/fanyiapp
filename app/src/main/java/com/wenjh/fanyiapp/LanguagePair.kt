@@ -9,8 +9,7 @@ data class LanguagePair(val source: Language, val target: Language) {
 
     val label get() = "${source.uiLabel} → ${target.uiLabel}"
 
-    fun swap(input: String): LanguagePair {
-        val detected = HyMtLanguageSupport.detectLanguageByScript(input)
+    fun swap(input: String, detected: Language? = HyMtLanguageSupport.detectLanguageByScript(input)): LanguagePair {
         val next = if (source.code == "auto") detected?.takeUnless { it == target } ?: other(target) else source
         return LanguagePair(target, next)
     }

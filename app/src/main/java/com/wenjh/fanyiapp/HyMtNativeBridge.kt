@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 
 class FanyiApp : Application() {
     internal val translator by lazy { HyMtTranslationEngine(HyMtNativeBridge(this)) { ChineseTextNormalizer.toSimplified(this, it) } }
+    internal val workspaceTranslator by lazy { WorkspaceTranslator(translator, IndicTranslationEngine(this)) }
 }
 
 internal interface Inference {

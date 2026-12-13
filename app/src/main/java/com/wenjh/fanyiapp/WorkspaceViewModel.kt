@@ -63,7 +63,7 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
     )))
     val state = mutable.asStateFlow()
     private val jobs = mutableMapOf<Mode, Job>()
-    private val translator get() = app.translator
+    private val translator get() = app.workspaceTranslator
     private val current get() = mutable.value
 
     private var historyLoad: Job? = null
@@ -149,6 +149,9 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
         runTask(key) { translatePanel(key) }
     }
 
+    suspend fun swappedPair(pair: LanguagePair, input: String): LanguagePair =
+        pair.swap(input, translator.detectSource(pair, input))
+
     private fun runTask(key: Mode, block: suspend () -> Unit) {
         if (current.panels[key]?.busy == true) return
         update(key) {
@@ -191,13 +194,13 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
         } else panel.input
 
         status("正在准备翻译")
-        translator.prepare(::status)
         val doc = panel.document
         val uncertain: Boolean
         if (doc != null) {
             val draft = panel.draft.finish(doc.paragraphs, translate = { i, paragraph ->
-                status("正在翻译第 ${i + 1} / ${doc.paragraphs.size} 段")
-                translator.translate(paragraph, pair)
+                translator.translate(paragraph, pair, ::status) { _, _ ->
+                    status("正在翻译第 ${i + 1} / ${doc.paragraphs.size} 段")
+                }
             }, publish = { partial ->
                 update(key) { it.copy(draft = partial) }
             })
@@ -208,7 +211,7 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
             withContext(Dispatchers.IO) { DocumentTranslationStore.save(app, record) }
             history()
         } else {
-            val result = translator.translate(source, pair) { i, n ->
+            val result = translator.translate(source, pair, ::status) { i, n ->
                 status(if (n == 1) "正在本机翻译…" else "正在翻译  $i / $n")
             }
             uncertain = result.uncertain

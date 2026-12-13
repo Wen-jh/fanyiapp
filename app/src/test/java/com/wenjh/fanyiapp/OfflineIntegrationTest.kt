@@ -58,6 +58,19 @@ class OfflineIntegrationTest {
         }
     }
 
+    @Test fun nepaliIsAvailableInTheWorkspaceWithDevanagariOcr() {
+        val fromNepali = LanguagePair.restore("ne", "zh")
+        val intoNepali = fromNepali.swap("")
+        assertTrue(fromNepali.source in HyMtLanguageSupport.sourceLanguages)
+        assertTrue(intoNepali.target in HyMtLanguageSupport.targetLanguages)
+        assertEquals("ne", intoNepali.target.code)
+        assertEquals(HyMtLanguageSupport.OcrScript.DEVANAGARI, fromNepali.source.ocrScript)
+        assertTrue(PhotoReader.supported(fromNepali.source))
+        assertTrue(HyMtLanguageSupport.outputMatchesTarget("काठमाडौँ", "ne"))
+        assertFalse(HyMtLanguageSupport.outputMatchesTarget("加德满都", "ne"))
+        assertEquals(LanguagePair.restore("ja", "zh"), LanguagePair.subtitles)
+    }
+
     @Test fun neverCutsUtf16PairsOrExceedsBudget() {
         val text = "abc😀def。hi😀"
         val parts = HyMtTranslationEngine.splitForTranslation(text, 4)

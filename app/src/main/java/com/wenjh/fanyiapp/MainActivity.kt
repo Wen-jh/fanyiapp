@@ -115,12 +115,21 @@ class MainActivity : AppCompatActivity() {
         }
         about.setOnClickListener {
             MaterialAlertDialogBuilder(this@MainActivity).setTitle("灵译  ·  ${BuildConfig.VERSION_NAME}")
-                .setMessage("翻译  ·  Hy-MT 1.5 1.8B\n日语识别  ·  Vosk\n图片识别  ·  本地 ML Kit\n\n模型随安装包提供，首次使用需解包。翻译不需要网络。文档记录可在文档页清除。朗读使用系统已安装的离线语音。")
+                .setMessage("翻译  ·  Hy-MT 1.5 1.8B、IndicTrans2\n日语识别  ·  Vosk\n图片识别  ·  本地 ML Kit\n\n模型随安装包提供，首次使用需解包。翻译不需要网络。文档记录可在文档页清除。朗读使用系统已安装的离线语音。")
                 .setPositiveButton("知道了", null).show()
         }
         source.setOnClickListener { chooseLanguage(true) }
         target.setOnClickListener { chooseLanguage(false) }
-        swap.setOnClickListener { changeLanguage(state.pair.swap(state.panel.input), state.mode == Mode.TEXT) }
+        swap.setOnClickListener {
+            val snapshot = state
+            lifecycleScope.launch {
+                val swapped = vm.swappedPair(snapshot.pair, snapshot.panel.input)
+                if (snapshot.pair == state.pair && snapshot.mode == state.mode &&
+                    snapshot.panel.input == state.panel.input) {
+                    changeLanguage(swapped, snapshot.mode == Mode.TEXT)
+                }
+            }
+        }
         input.doAfterTextChanged { if (!rendering) vm.edit(it.toString()) }
         paste.setOnClickListener {
             val clip = getSystemService(ClipboardManager::class.java).primaryClip
@@ -202,7 +211,7 @@ class MainActivity : AppCompatActivity() {
         val options = with(HyMtLanguageSupport) {
             (if (from) sourceLanguages else targetLanguages)
                 .filter { !from || state.mode != Mode.PHOTO || PhotoReader.supported(it) }
-                .sortedBy { listOf("auto", "zh", "en", "ja", "ko", "zh-Hant").indexOf(it.code).let { n ->
+                .sortedBy { listOf("auto", "zh", "en", "ne", "ja", "ko", "zh-Hant").indexOf(it.code).let { n ->
                     if (n < 0) Int.MAX_VALUE else n
                 } }
         }
