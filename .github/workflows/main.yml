@@ -16,29 +16,29 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
-      - name: Install SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;34.0.0"
+      - name: Check Android SDK
+        run: bash scripts/ensure-sdk.sh
       - name: Reuse verified model
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/src/main/assets/hy_mt
           key: hymt-stq-${{ hashFiles('app/src/main/assets/hy_mt.sha256') }}
       - name: Prepare offline weights
         run: bash scripts/prepare-model.sh
       - name: Test and build
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug 2>&1 | tee build.log
+        shell: bash
       - name: Verify APK and checksum
         run: |
           bash scripts/verify-apk.sh
@@ -46,7 +46,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk dist/fanyiapp-arm64-debug.apk
           cd dist
           sha256sum fanyiapp-arm64-debug.apk > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fanyiapp-arm64-debug-${{ github.run_number }}
           path: dist/
@@ -55,9 +55,11 @@ jobs:
           retention-days: 14
       - name: Attach test and lint reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-reports-${{ github.run_number }}
-          path: app/build/reports/
+          path: |
+            app/build/reports/
+            build.log
           if-no-files-found: ignore
           retention-days: 7
