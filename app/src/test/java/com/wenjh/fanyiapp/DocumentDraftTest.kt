@@ -49,6 +49,29 @@ class DocumentDraftTest {
         }
     }
 
+    private val saved = DocumentTranslationRecord("1", "old.txt", "中文 → 英语", 1L, listOf("一"), listOf("one"))
+
+    @Test fun clearingHistoryKeepsPausedProgressAndOtherTabs() {
+        val paused = Panel(document = SourceDocument("demo.txt", paragraphs),
+            draft = DocumentDraft(listOf("one", "two")), page = 1)
+        val state = Workspace(LanguagePair.restore("zh", "en"), recent = listOf(saved))
+            .modify(Mode.TEXT) { Panel(input = "草稿") }
+            .modify(Mode.DOCUMENT) { paused }
+            .withoutHistory()
+        assertTrue(state.recent.isEmpty())
+        assertEquals("草稿", state.panel.input)
+        assertEquals(paused, state.panels[Mode.DOCUMENT])
+        assertTrue(state.panels.getValue(Mode.DOCUMENT).resumable)
+    }
+
+    @Test fun clearingHistoryRemovesDisplayedRecord() {
+        val state = Workspace(LanguagePair.restore("zh", "en"), Mode.DOCUMENT, recent = listOf(saved))
+            .modify(Mode.DOCUMENT) { Panel(record = saved, document = SourceDocument(saved.fileName, saved.paragraphs)) }
+            .withoutHistory()
+        assertEquals(Panel(), state.panel)
+        assertTrue(state.recent.isEmpty())
+    }
+
     @Test fun switchingTabsPreservesDraftButChangingLanguageClearsIt() {
         val doc = SourceDocument("demo.txt", paragraphs)
         val panel = Panel(document = doc, draft = DocumentDraft(listOf("one", "two")), page = 1)

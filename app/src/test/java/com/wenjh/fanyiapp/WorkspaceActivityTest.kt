@@ -16,6 +16,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "zh-rCN-w360dp-h800dp")
 class WorkspaceActivityTest {
+    @Test fun clearingRecognizedTextKeepsPhotoForAnotherAttempt() {
+        val photo = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        val cleared = Panel(input = "おはよう", output = "早上好", photo = photo).clearInput()
+        assertSame(photo, cleared.photo)
+        assertEquals("", cleared.input)
+        assertEquals("", cleared.output)
+    }
+
     @Test fun navigationPreservesDraftAndUsesOneLanguagePair() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val app = controller.get()

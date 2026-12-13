@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         }
         source.setOnClickListener { chooseLanguage(true) }
         target.setOnClickListener { chooseLanguage(false) }
-        swap.setOnClickListener { vm.change(state.pair.swap(state.panel.input), state.mode == Mode.TEXT) }
+        swap.setOnClickListener { changeLanguage(state.pair.swap(state.panel.input), state.mode == Mode.TEXT) }
         input.doAfterTextChanged { if (!rendering) vm.edit(it.toString()) }
         paste.setOnClickListener {
             val clip = getSystemService(ClipboardManager::class.java).primaryClip
@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity() {
             notice("译文已复制")
         }
         speak.setOnClickListener { speech.play(output.text.toString(), state.pair.target.code) }
+        removePhoto.setOnClickListener { speech.stop(); vm.removePhoto() }
         camera.setOnClickListener {
             runCatching {
                 val dir = File(cacheDir, "camera").apply { mkdirs() }
@@ -155,7 +156,9 @@ class MainActivity : AppCompatActivity() {
         }
         pickFile.setOnClickListener {
             val types = DocumentTextExtractor.types.keys + "application/octet-stream"
-            runCatching { document.launch(types.toTypedArray()) }.onFailure { notice("无法打开文件选择器") }
+            confirmDraftReplacement("更换文档") {
+                runCatching { document.launch(types.toTypedArray()) }.onFailure { notice("无法打开文件选择器") }
+            }
         }
         export.setOnClickListener {
             val file = state.panel.record?.fileName ?: return@setOnClickListener
@@ -168,9 +171,30 @@ class MainActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this@MainActivity).setTitle("清除本机文档记录？")
                 .setMessage("将移除最近的原文和译文。原文件及导出的文件会保留。")
                 .setNegativeButton("取消", null).setPositiveButton("清除") { _, _ ->
-                    vm.clear()
-                    vm.history(clear = true)
+                    vm.clearHistory()
                 }.show()
+        }
+    }
+
+    private fun confirmDraftReplacement(action: String, proceed: () -> Unit) {
+        val panel = state.panels[Mode.DOCUMENT]
+        if (panel == null || !panel.resumable) {
+            proceed()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("放弃未完成的文档翻译？")
+            .setMessage("《${panel.document?.name}》已译 ${panel.translations.size} 段。${action}后，这些进度会丢失。")
+            .setNegativeButton("保留进度", null)
+            .setPositiveButton(action) { _, _ -> proceed() }
+            .show()
+    }
+
+    private fun changeLanguage(pair: LanguagePair, swapText: Boolean = false) {
+        if (pair == state.pair) return
+        confirmDraftReplacement("切换语言") {
+            speech.stop()
+            vm.change(pair, swapText)
         }
     }
 
@@ -185,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         val selected = if (from) state.pair.source else state.pair.target
         MaterialAlertDialogBuilder(this).setTitle(if (from) "原文语言" else "译文语言")
             .setSingleChoiceItems(options.map { it.uiLabel }.toTypedArray(), options.indexOf(selected)) { dialog, i ->
-                vm.change(state.pair.select(options[i], from))
+                changeLanguage(state.pair.select(options[i], from))
                 dialog.dismiss()
             }.setNegativeButton("取消", null).show()
     }
@@ -208,14 +232,16 @@ class MainActivity : AppCompatActivity() {
         listOf(source, target, swap).forEach { it.isEnabled = !s.busy }
         photoCard.isVisible = photo
         preview.isVisible = p.photo != null
+        removePhoto.isVisible = p.photo != null
+        removePhoto.isEnabled = !p.busy
         preview.setImageBitmap(p.photo)
         documentCard.isVisible = doc
         fileName.text = p.document?.name ?: "文档翻译"
         pickFile.text = if (p.document == null) "选择文档" else "更换文档"
         listOf(camera, gallery, pickFile, paste, clear, input).forEach { it.isEnabled = !p.busy }
-        editor.isVisible = text || (photo && p.input.isNotEmpty())
+        editor.isVisible = text || (photo && p.photo != null)
         inputLabel.text = if (photo) "识别原文" else "原文"
-        paste.isVisible = text
+        paste.isVisible = text || photo
         clear.isVisible = p.input.isNotEmpty()
         if (input.text.toString() != p.input) {
             input.setText(p.input)
@@ -255,7 +281,7 @@ class MainActivity : AppCompatActivity() {
         }
         history.isVisible = doc && s.recent.isNotEmpty() && !s.busy
         if (previousHistory !== s.recent) renderHistory(s.recent)
-        if (previousPanel?.busy == true && !p.busy && result.isNotEmpty()) {
+        if (previousPanel?.busy == true && !p.busy && result.isNotEmpty() && !p.resumable) {
             scroll.post { scroll.smoothScrollTo(0, resultCard.top) }
         }
         previousPanel = p
@@ -274,8 +300,10 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(getColor(R.color.ink))
                 setPadding(0, pad, 0, pad)
                 setOnClickListener {
-                    vm.show(item)
-                    ui.scroll.post { ui.scroll.scrollTo(0, ui.resultCard.top) }
+                    confirmDraftReplacement("打开记录") {
+                        vm.show(item)
+                        ui.scroll.post { ui.scroll.scrollTo(0, ui.resultCard.top) }
+                    }
                 }
             })
         }

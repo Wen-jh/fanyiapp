@@ -5,6 +5,7 @@
     <string name="about_model">查看本机离线模型信息</string>
     <string name="swap_direction">交换翻译方向</string>
     <string name="photo_preview">原图预览</string>
+    <string name="remove_photo">移除图片</string>
     <string name="photo_title">拍照翻译</string>
     <string name="photo_hint">支持中、日、韩、拉丁及天城文字。选定原文语言可以加快识别。</string>
     <string name="take_photo">拍照</string>

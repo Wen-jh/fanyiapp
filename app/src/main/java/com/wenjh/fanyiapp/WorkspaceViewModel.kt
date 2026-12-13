@@ -33,6 +33,7 @@ internal data class Panel(
 ) {
     val translations get() = record?.translations ?: draft.translations
     val resumable get() = record == null && draft.translations.isNotEmpty()
+    fun clearInput() = if (photo == null) Panel() else cleared().copy(input = "")
     fun cleared() = copy(output = "", message = "", error = false, record = null, draft = DocumentDraft(), page = 0)
 }
 
@@ -44,6 +45,11 @@ internal data class Workspace(
 ) {
     val panel get() = panels[mode] ?: Panel()
     val busy get() = panels.values.any { it.busy }
+    fun withoutHistory(): Workspace {
+        val state = copy(recent = emptyList())
+        return if (panels[Mode.DOCUMENT]?.record != null) state.modify(Mode.DOCUMENT) { Panel() } else state
+    }
+
     fun modify(key: Mode, change: (Panel) -> Panel) =
         copy(panels = panels + (key to change(panels[key] ?: Panel())))
 }
@@ -59,6 +65,8 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
     private val jobs = mutableMapOf<Mode, Job>()
     private val translator get() = app.translator
     private val current get() = mutable.value
+
+    private var historyLoad: Job? = null
 
     init { history() }
 
@@ -86,19 +94,27 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
             .putString("target_language_code", pair.target.code).apply()
     }
 
-    fun clear() = update { Panel() }
+    fun clear() = update { it.clearInput() }
+    fun removePhoto() = update(Mode.PHOTO) { Panel() }
     fun page(index: Int) = update { it.copy(page = index.coerceIn(0, it.translations.lastIndex.coerceAtLeast(0))) }
     fun show(record: DocumentTranslationRecord) {
         if (current.busy || record.paragraphs.isEmpty()) return
         update { Panel(record = record, document = SourceDocument(record.fileName, record.paragraphs)) }
     }
 
-    fun history(clear: Boolean = false) = viewModelScope.launch {
-        val items = withContext(Dispatchers.IO) {
-            if (clear) DocumentTranslationStore.clear(app)
-            DocumentTranslationStore.load(app)
+    private fun history() {
+        historyLoad?.cancel()
+        historyLoad = viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) { DocumentTranslationStore.load(app) }
+            mutable.update { it.copy(recent = items) }
         }
-        mutable.update { it.copy(recent = items) }
+    }
+
+    fun clearHistory() {
+        if (current.busy) return
+        historyLoad?.cancel()
+        DocumentTranslationStore.clear(app)
+        mutable.update { it.withoutHistory() }
     }
 
     private fun update(key: Mode = current.mode, change: (Panel) -> Panel) = mutable.update { it.modify(key, change) }

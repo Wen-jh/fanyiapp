@@ -27,7 +27,12 @@
                 <ImageView android:id="@+id/preview" android:layout_width="match_parent"
                     android:layout_height="184dp" android:scaleType="fitCenter"
                     android:contentDescription="@string/photo_preview" android:visibility="gone" />
-                <TextView style="@style/Heading" android:text="@string/photo_title" android:layout_marginTop="6dp"/>
+                <LinearLayout style="@style/Row" android:layout_marginTop="6dp">
+                    <TextView style="@style/Heading" android:text="@string/photo_title"
+                        android:layout_width="0dp" android:layout_weight="1" />
+                    <Button style="@style/Quiet" android:id="@+id/removePhoto"
+                        android:text="@string/remove_photo" android:visibility="gone" />
+                </LinearLayout>
                 <TextView style="@style/Body" android:layout_marginTop="6dp"
                     android:text="@string/photo_hint" />
                 <LinearLayout style="@style/Row" android:gravity="center" android:layout_marginTop="8dp">
