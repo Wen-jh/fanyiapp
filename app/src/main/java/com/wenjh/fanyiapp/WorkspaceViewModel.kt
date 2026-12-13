@@ -27,10 +27,13 @@ internal data class Panel(
     val photo: Bitmap? = null,
     val document: SourceDocument? = null,
     val record: DocumentTranslationRecord? = null,
+    val draft: DocumentDraft = DocumentDraft(),
     val page: Int = 0,
     val error: Boolean = false
 ) {
-    fun cleared() = copy(output = "", message = "", error = false, record = null, page = 0)
+    val translations get() = record?.translations ?: draft.translations
+    val resumable get() = record == null && draft.translations.isNotEmpty()
+    fun cleared() = copy(output = "", message = "", error = false, record = null, draft = DocumentDraft(), page = 0)
 }
 
 internal data class Workspace(
@@ -84,7 +87,7 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun clear() = update { Panel() }
-    fun page(index: Int) = update { it.copy(page = index.coerceIn(0, (it.record?.paragraphs?.lastIndex ?: 0).coerceAtLeast(0))) }
+    fun page(index: Int) = update { it.copy(page = index.coerceIn(0, it.translations.lastIndex.coerceAtLeast(0))) }
     fun show(record: DocumentTranslationRecord) {
         if (current.busy || record.paragraphs.isEmpty()) return
         update { Panel(record = record, document = SourceDocument(record.fileName, record.paragraphs)) }
@@ -103,7 +106,10 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
     fun cancel() {
         val mode = current.mode
         jobs.remove(mode)?.cancel()
-        update(mode) { it.copy(busy = false, message = "已取消") }
+        update(mode) {
+            val message = if (it.resumable) "已暂停，已译 ${it.translations.size} 段，可继续翻译" else "已取消"
+            it.copy(busy = false, message = message)
+        }
     }
 
     fun photo(uri: Uri, cameraFile: File? = null) = runTask(Mode.PHOTO) {
@@ -129,7 +135,10 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
 
     private fun runTask(key: Mode, block: suspend () -> Unit) {
         if (current.panels[key]?.busy == true) return
-        update(key) { it.cleared().copy(busy = true, message = "正在读取…") }
+        update(key) {
+            val panel = if (it.resumable) it else it.cleared()
+            panel.copy(busy = true, error = false, message = "正在读取…")
+        }
         jobs[key] = viewModelScope.launch {
             try {
                 block()
@@ -168,17 +177,18 @@ internal class WorkspaceViewModel(application: Application) : AndroidViewModel(a
         status("正在准备翻译")
         translator.prepare(::status)
         val doc = panel.document
-        var uncertain = false
+        val uncertain: Boolean
         if (doc != null) {
-            val translations = doc.paragraphs.mapIndexed { i, paragraph ->
+            val draft = panel.draft.finish(doc.paragraphs, translate = { i, paragraph ->
                 status("正在翻译第 ${i + 1} / ${doc.paragraphs.size} 段")
-                val result = translator.translate(paragraph, pair)
-                uncertain = uncertain || result.uncertain
-                result.text
-            }
+                translator.translate(paragraph, pair)
+            }, publish = { partial ->
+                update(key) { it.copy(draft = partial) }
+            })
+            uncertain = draft.uncertain
             val now = System.currentTimeMillis()
-            val record = DocumentTranslationRecord(now.toString(), doc.name, pair.label, now, doc.paragraphs, translations)
-            update(key) { it.copy(record = record) }
+            val record = DocumentTranslationRecord(now.toString(), doc.name, pair.label, now, doc.paragraphs, draft.translations)
+            update(key) { it.copy(record = record, draft = DocumentDraft()) }
             withContext(Dispatchers.IO) { DocumentTranslationStore.save(app, record) }
             history()
         } else {

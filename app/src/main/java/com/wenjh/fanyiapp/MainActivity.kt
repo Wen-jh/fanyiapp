@@ -229,26 +229,29 @@ class MainActivity : AppCompatActivity() {
         translate.isVisible = text || p.busy || p.photo != null || p.document != null
         translate.isEnabled = p.busy || p.input.isNotBlank() || p.photo != null || p.document != null
         translate.text = when {
+            p.busy && p.resumable -> "暂停翻译"
             p.busy -> "取消"
+            p.resumable -> "继续翻译"
             photo && p.input.isBlank() -> "重新识别并翻译"
             p.record != null || p.output.isNotEmpty() -> "重新翻译"
             else -> "翻译"
         }
         val record = p.record
-        val result = record?.translations?.getOrNull(p.page) ?: p.output
+        val result = p.translations.getOrNull(p.page) ?: p.output
         resultCard.isVisible = text || result.isNotEmpty()
         resultTools.isVisible = result.isNotEmpty()
         output.text = result
         outputLabel.text = record?.languagePair ?: "译文  ·  ${s.pair.target.uiLabel}"
         speak.isVisible = !doc
-        pages.isVisible = record != null
-        paragraph.isVisible = record != null
+        val hasPages = p.translations.isNotEmpty()
+        pages.isVisible = hasPages
+        paragraph.isVisible = hasPages
         export.isVisible = record != null
-        if (record != null) {
-            page.text = getString(R.string.page_count, p.page + 1, record.paragraphs.size)
+        if (hasPages) {
+            page.text = getString(R.string.page_count, p.page + 1, p.translations.size)
             previous.isEnabled = p.page > 0
-            next.isEnabled = p.page < record.paragraphs.lastIndex
-            paragraph.text = record.paragraphs.getOrNull(p.page)
+            next.isEnabled = p.page < p.translations.lastIndex
+            paragraph.text = p.document?.paragraphs?.getOrNull(p.page)
         }
         history.isVisible = doc && s.recent.isNotEmpty() && !s.busy
         if (previousHistory !== s.recent) renderHistory(s.recent)
