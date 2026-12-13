@@ -4,9 +4,10 @@ cd "$(dirname "$0")/.."
 apk=${1:-app/build/outputs/apk/debug/app-debug.apk}
 tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/34.0.0"
 "$tools/apksigner" verify --verbose "$apk"
+"$tools/zipalign" -c 4 "$apk"
 permissions=$("$tools/aapt" dump permissions "$apk")
 printf '%s\n' "$permissions"
-if grep -q 'android.permission.INTERNET' <<<"$permissions"; then
+if grep -Eq 'android.permission.(INTERNET|ACCESS_NETWORK_STATE)' <<<"$permissions"; then
   echo 'Unexpected network permission' >&2
   exit 1
 fi
@@ -26,10 +27,20 @@ with ZipFile(sys.argv[1]) as apk:
             sha.update(chunk)
     if sha.hexdigest() != (assets / 'hy_mt.sha256').read_text().strip():
         sys.exit('Hy-MT hash mismatch')
-    for path in (assets / 'model-ja-small').rglob('*'):
-        if path.is_file() and apk.getinfo('assets/' + str(path.relative_to(assets))).file_size != path.stat().st_size:
-            sys.exit(f'Incomplete ASR file {path.name}')
-    for name in ('vosk', 'jnidispatch', 'ai-chat', 'ggml-base', 'llama', 'mlkit_google_ocr_pipeline'):
+    manifest = (assets / 'model-ja-small.manifest').read_bytes()
+    if apk.read('assets/model-ja-small.manifest') != manifest:
+        sys.exit('Incorrect ASR manifest')
+    for line in manifest.decode().splitlines():
+        expected, size, path = line.split(' ', 2)
+        info = apk.getinfo('assets/model-ja-small/' + path)
+        with apk.open(info) as stream:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+        if info.file_size != int(size) or digest.hexdigest() != expected:
+            sys.exit(f'Invalid ASR asset {path}')
+    for name in ('vosk', 'jnidispatch', 'ai-chat', 'ggml-base', 'ggml', 'omp',
+                 'ggml-cpu-android_armv8.0_1', 'llama', 'mlkit_google_ocr_pipeline'):
         apk.getinfo(f'lib/arm64-v8a/lib{name}.so')
     if b'dequantize_row_stq_0' not in apk.read('lib/arm64-v8a/libggml-base.so'):
         sys.exit('Missing STQ support')

@@ -1,78 +1,87 @@
 package com.wenjh.fanyiapp
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
 import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class VoskModelManagerTest {
-    @Test
-    fun resolveModelState_reportsPreparingWhenModelMissing() {
-        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
-        val manager = VoskModelManager()
+    @get:Rule val temp = TemporaryFolder()
+    private val manifest = File("src/main/assets/model-ja-small.manifest").readLines()
+    private val paths = manifest.map { it.substringAfterLast(' ') }
+    private val empty = "ivector/online_cmvn.conf"
+    private val samples = paths.associateWith { if (it == empty) "" else "test-$it" }
+    private val smallManifest = samples.map { (path, text) ->
+        val hash = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        "$hash ${text.length} $path"
+    }
+    private fun sample(path: String) = samples.getValue(path).byteInputStream()
 
-        val state = manager.resolveModelState(root)
-
-        assertEquals(ModelPreparationState.PREPARING, state.state)
-        root.deleteRecursively()
+    @Test fun shippedAssetsMatchManifestIncludingEmptyConfiguration() {
+        val source = File("src/main/assets/model-ja-small")
+        val files = source.walkTopDown().filter { it.isFile }.map { it.relativeTo(source).path }.toSet()
+        assertEquals(files, paths.toSet())
+        VoskModelManager.install(temp.newFolder(), manifest, { File(source, it).inputStream() })
     }
 
-    @Test
-    fun resolveModelState_reportsReadyWhenModelMarkerExists() {
-        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
-        val modelDir = File(root, VoskModelManager.MODEL_DIR_NAME)
-        modelDir.mkdirs()
-        File(modelDir, ".ready").writeText("ok")
-        val manager = VoskModelManager()
-
-        val state = manager.resolveModelState(root)
-
-        assertEquals(ModelPreparationState.READY, state.state)
-        root.deleteRecursively()
+    @Test fun emptyConfigAndCorrectCacheCanBeReused() {
+        val dir = temp.newFolder()
+        VoskModelManager.install(dir, smallManifest, ::sample)
+        assertTrue(File(dir, empty).isFile)
+        VoskModelManager.install(dir, smallManifest, { error("Unexpected copy") })
     }
 
-    @Test
-    fun hasRequiredModelFiles_rejectsPlaceholderOnlyDirectory() {
-        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
-        File(root, "README.txt").writeText("placeholder")
-        val manager = VoskModelManager()
-
-        assertEquals(false, manager.hasRequiredModelFiles(root))
-        root.deleteRecursively()
+    @Test fun staleReadyMarkerDoesNotHideCorruptionOrMissingFiles() {
+        val dir = temp.newFolder()
+        VoskModelManager.install(dir, smallManifest, ::sample)
+        File(dir, ".ready").writeText("ready")
+        val graph = "graph/Gr.fst"
+        File(dir, graph).writeText("x".repeat(samples.getValue(graph).length))
+        File(dir, "ivector/final.ie").delete()
+        val opened = mutableListOf<String>()
+        VoskModelManager.install(dir, smallManifest, { opened += it; sample(it) })
+        assertEquals(listOf(graph, "ivector/final.ie"), opened)
+        assertEquals(samples[graph], File(dir, graph).readText())
     }
 
-    @Test
-    fun hasRequiredModelFiles_acceptsExpectedVoskLayout() {
-        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
-        File(root, "am").mkdirs()
-        File(root, "conf").mkdirs()
-        File(root, "graph/phones").mkdirs()
-        File(root, "am/final.mdl").writeText("x")
-        File(root, "conf/model.conf").writeText("x")
-        File(root, "graph/Gr.fst").writeText("x")
-        File(root, "graph/HCLr.fst").writeText("x")
-        File(root, "graph/phones/word_boundary.int").writeText("x")
-        val manager = VoskModelManager()
-
-        assertEquals(true, manager.hasRequiredModelFiles(root))
-        root.deleteRecursively()
+    @Test fun truncatedOrOversizedSourceIsNeverPublished() {
+        for (text in listOf("", "x".repeat(1000))) {
+            val dir = temp.newFolder()
+            assertThrows(IllegalStateException::class.java) {
+                VoskModelManager.install(dir, smallManifest, { text.byteInputStream() })
+            }
+            assertTrue(dir.listFiles()!!.isEmpty())
+        }
     }
 
-    @Test
-    fun hasRequiredModelFiles_rejectsZipStyleWrapperDirectoryUntilUnwrapped() {
-        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
-        val wrapped = File(root, "vosk-model-small-ja-0.22")
-        File(wrapped, "am").mkdirs()
-        File(wrapped, "conf").mkdirs()
-        File(wrapped, "am/final.mdl").writeText("x")
-        File(wrapped, "conf/model.conf").writeText("x")
-        File(wrapped, "graph/phones").mkdirs()
-        File(wrapped, "graph/Gr.fst").writeText("x")
-        File(wrapped, "graph/HCLr.fst").writeText("x")
-        File(wrapped, "graph/phones/word_boundary.int").writeText("x")
-        val manager = VoskModelManager()
+    @Test fun cancellationRemovesPartialAndKeepsCompletedFiles() {
+        val dir = temp.newFolder()
+        var files = 0
+        assertThrows(CancellationException::class.java) {
+            VoskModelManager.install(dir, smallManifest, { files++; sample(it) }) {
+                if (files == 2) throw CancellationException()
+            }
+        }
+        assertTrue(File(dir, paths.first()).isFile)
+        assertFalse(dir.walkTopDown().any { it.name.endsWith(".part") })
+        VoskModelManager.install(dir, smallManifest, { assertNotEquals(paths.first(), it); sample(it) })
+    }
 
-        assertEquals(false, manager.hasRequiredModelFiles(root))
-        assertEquals(true, manager.hasRequiredModelFiles(wrapped))
-        root.deleteRecursively()
+    @Test fun incompleteOrInvalidManifestStopsBeforeCopy() {
+        val invalid = listOf(
+            smallManifest.filterNot { it.endsWith(" am/final.mdl") },
+            smallManifest + smallManifest.first(),
+            smallManifest + "hash 1 ../bad",
+            smallManifest + "hash 0 empty"
+        )
+        for (entries in invalid) {
+            assertThrows(IllegalStateException::class.java) {
+                VoskModelManager.install(temp.newFolder(), entries, { throw AssertionError("Should not copy") })
+            }
+        }
     }
 }

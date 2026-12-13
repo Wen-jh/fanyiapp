@@ -110,7 +110,8 @@ class SubtitleOverlayService : Service() {
     private suspend fun capture(mic: Boolean, grant: MediaProjection?, pipeline: IncrementalTranslationPipeline) =
         withContext(Dispatchers.IO) {
             val dir = modelLock.withLock {
-                VoskModelManager().prepareModel(applicationContext).getOrThrow()
+                val job = currentCoroutineContext()
+                VoskModelManager.prepareModel(applicationContext) { job.ensureActive() }
             }
             ensureActive()
             VoskStreamingRecognizer(dir, 16000f).use { recognizer ->

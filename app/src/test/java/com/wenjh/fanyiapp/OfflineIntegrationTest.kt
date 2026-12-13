@@ -13,7 +13,7 @@ class OfflineIntegrationTest {
         val good = "GGUF012345".toByteArray()
         val hash = MessageDigest.getInstance("SHA-256").digest(good).joinToString("") { "%02x".format(it) }
         val file = File(dir, "test.gguf")
-        fun install(bytes: ByteArray) = HyMtModelManager.install(file, good.size.toLong(), hash, { bytes.inputStream() }) {}
+        fun install(bytes: ByteArray) = VerifiedAsset.install(file, good.size.toLong(), hash, { bytes.inputStream() }) {}
         try {
             assertThrows(IllegalStateException::class.java) { install(good.copyOf(4)) }
             assertFalse(file.exists())
