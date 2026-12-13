@@ -25,12 +25,14 @@ bash scripts/verify-apk.sh
 
 产物位于 `app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 在推送至 main 或 refactor 分支、向 main 发起 PR 以及手动运行时构建，上传 APK、SHA256SUMS 和检查报告。产物名为 `fanyiapp-arm64-debug-运行编号`。调试包只适合测试，正式分发需配置稳定签名。
 
+需要保留现有安装时，运行 `./gradlew -PsubtitlePreview=true assembleDebug`。生成的「灵译·字幕测试」使用独立的应用 ID 和数据目录。
+
 ## 架构与模型
 
 - 单 Activity 使用 ViewBinding 和 Material 3。WorkspaceViewModel 管理状态和协程任务，独立保存文本、图片、文档进度。切换页面不会重载模型。字幕服务独立于 Activity。
 - 进程内共用一套 JNI 上下文。按段串行调用，生成时检查取消。对每个新片段重设上下文，减少跨任务串话。空输出会重试，目标文字系统不匹配会提示复核。
 - [Hy-MT 1.5 1.8B 1.25bit](https://huggingface.co/AngelSlim/Hy-MT1.5-1.8B-1.25bit-GGUF) 使用项目原有 ARM64 STQ 内核。模型为 461860800 字节，SHA-256 固定于 `app/src/main/assets/hy_mt.sha256`。ModelScope 下载或校验失败时，脚本会改用 Hugging Face 的固定版本 `a84e7762`，两个来源执行相同的哈希校验。替换推理库或模型前必须验证 GGUF 量化类型编号、块布局和多语言推理。通用 llama.cpp 不能直接替换这套二进制。
-- [Vosk](https://alphacephei.com/vosk/models) 日语模型在仓库内。按 `model-ja-small.manifest` 逐文件检查大小与 SHA-256，重新启动只解包缺失或损坏的部分。16 kHz 单声道音频每 50 毫秒送入识别器。按日语句尾、停顿及稳定前缀切分，短助词片段最多等 750 毫秒衔接下一段。默认可预译较稳定的片段，整句优先模式关闭预译。每个会话缓存最多 24 个不同短句，只在内存中保存。等待翻译的队列最多保留两句，持续积压时可能跳过旧句。中文按实际字宽分成至多两行的短页，新对白优先。双语模式增加一行对应日文，长原文可在应用内查看。应用不落盘录音。
+- [Vosk](https://alphacephei.com/vosk/models) 日语模型按 `model-ja-small.manifest` 逐文件检查大小与 SHA-256，启动时修复缺失或损坏的部分。16 kHz 单声道音频每 50 毫秒送入识别器，每 100 毫秒读取一次临时转写，句尾立即读取。按日语句尾和停顿断句，未完片段最多等 750 毫秒衔接下一段。默认可预译较稳定的片段，整句优先模式关闭预译。每个会话在内存中缓存最多 24 条译文，等待翻译的队列最多保留两句。新句到来时，超过 3 秒的旧翻译会让位。中文按实际字宽分页，横屏一行、竖屏最多两行。双语模式增加一行对应日文，长原文可在应用内查看。应用不落盘录音。
 - [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) 使用内置识别模型。图片解码按长边 2048 像素限幅。确需外部相机、文件选择、系统朗读时，由 Android 调用对应应用。
 - TXT 支持 UTF-8、带 BOM 的 UTF-16 和 GB18030。DOCX 与 PPTX 使用流式 XML，按演示文稿关系表排列页面。DOC 与 PPT 支持一部分 Office 97–2003 文件，复杂对象、增量保存版本、页眉、批注或旧编码可能遗漏、重复或乱序，建议先另存为新版格式。加密文件和纯扫描文档不支持。文件上限 32 MiB，旧版二进制 12 MiB，正文最多 10 万字、2000 段。
 - 独立对话页、额外的 Whisper 与 Piper 资源、需要下载的翻译后端和占位入口已移除。保留文本及图片译文的系统离线朗读。

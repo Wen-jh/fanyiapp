@@ -5,6 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val subtitlePreview = providers.gradleProperty("subtitlePreview").map(String::toBoolean).orElse(false)
+
 android {
     namespace = "com.wenjh.fanyiapp"
     compileSdk = 36
@@ -15,6 +17,7 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "2.0.0"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -34,6 +37,11 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            if (subtitlePreview.get()) {
+                applicationIdSuffix = ".subtitlepreview"
+                versionNameSuffix = "-subtitle"
+                manifestPlaceholders["appLabel"] = "灵译·字幕测试"
+            }
         }
     }
 

@@ -12,6 +12,21 @@ sealed class AsrEvent {
     data class Final(override val text: String) : AsrEvent()
 }
 
+internal class PartialReadCadence(private val interval: Int) {
+    private var samples = 0
+
+    fun shouldRead(count: Int, final: Boolean): Boolean {
+        if (final) {
+            samples = 0
+            return false
+        }
+        samples += count
+        if (samples < interval) return false
+        samples %= interval
+        return true
+    }
+}
+
 class VoskStreamingRecognizer(modelDir: File, sampleRate: Float, waitForSentence: Boolean = false) : Closeable {
     private val model = Model(modelDir.absolutePath)
     private val recognizer = try { Recognizer(model, sampleRate) } catch (e: Exception) {
@@ -21,6 +36,7 @@ class VoskStreamingRecognizer(modelDir: File, sampleRate: Float, waitForSentence
     init {
         if (!waitForSentence) recognizer.setEndpointerDelays(5f, 0.45f, 10f)
     }
+    private val partialReads = PartialReadCadence((sampleRate / 10).toInt().coerceAtLeast(1))
     private var lastPartial: String = ""
 
     companion object {
@@ -52,16 +68,17 @@ class VoskStreamingRecognizer(modelDir: File, sampleRate: Float, waitForSentence
     fun accept(samples: ShortArray, count: Int): AsrEvent? {
         if (count <= 0) return null
         val done = recognizer.acceptWaveForm(samples, count)
+        val readPartial = partialReads.shouldRead(count, done)
         return if (done) {
             // A boundary also closes an abandoned partial. Repeated utterances
             // are legitimate dialogue. Only the presenter deduplicates them.
             lastPartial = ""
             AsrEvent.Final(parseFinal(recognizer.result))
-        } else {
+        } else if (readPartial) {
             nextPartialEvent(recognizer.partialResult, lastPartial)?.also { event ->
                 lastPartial = event.text
             }
-        }
+        } else null
     }
 
     override fun close() {

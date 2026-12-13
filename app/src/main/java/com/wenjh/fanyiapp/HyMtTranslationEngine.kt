@@ -29,7 +29,7 @@ internal class HyMtTranslationEngine(
             val target = pair.target
             val source = pair.source.takeUnless { it.code == "auto" }?.promptName
             val caption = live && pair == LanguagePair.subtitles
-            val limit = if (caption) (part.text.length * 2 + 16).coerceIn(32, 96) else if (live) 96 else 384
+            val limit = if (caption) (part.text.length * 2 + 16).coerceIn(32, 192) else if (live) 96 else 384
             fun matches(value: String) = HyMtLanguageSupport.outputMatchesTarget(value, target.code, part.text)
             val prompt = if (caption) "将以下日语翻译成简体中文，只输出译文。\n\n${part.text}"
                 else HyMtPromptBuilder.build(part.text, source, target.promptName)

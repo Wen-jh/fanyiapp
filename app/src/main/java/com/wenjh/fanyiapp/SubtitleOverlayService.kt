@@ -95,6 +95,10 @@ class SubtitleOverlayService : Service() {
                         },
                         failed = {
                             mutable.value = mutable.value.copy(message = "本句未能翻译，继续听取下一句")
+                        },
+                        restore = { ja, zh ->
+                            mutable.value = mutable.value.copy(original = ja, translation = zh)
+                            overlay?.restore(ja, zh)
                         }
                     )
                     capture(mic, projection, pipeline, waitForSentence)
@@ -152,8 +156,9 @@ class SubtitleOverlayService : Service() {
                         if (quiet != silent) {
                             silent = quiet
                             withContext(Dispatchers.Main) {
-                                status(if (!silent) listening else if (mic) "未听到声音，请靠近麦克风"
-                                    else "未捕获声音，请检查播放状态或改选麦克风")
+                                val message = if (!silent) listening else if (mic) "未听到声音，请靠近麦克风"
+                                    else "未捕获声音，请检查播放状态或改选麦克风"
+                                mutable.value = mutable.value.copy(message = message)
                             }
                         }
                         val event = recognizer.accept(buffer, count) ?: continue

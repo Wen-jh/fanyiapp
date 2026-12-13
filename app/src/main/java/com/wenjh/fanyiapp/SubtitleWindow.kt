@@ -1,7 +1,9 @@
 package com.wenjh.fanyiapp
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.text.LineBreaker
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -15,28 +17,40 @@ import kotlin.math.roundToInt
 
 /** Use the actual subtitle font and pixel width, including system font scaling. */
 internal object CaptionPages {
-    fun split(text: String, paint: TextPaint, width: Int): List<String> = buildList {
-        for (sentence in text.split(Regex("(?<=[。！？!?])(?=[^。！？!?」』”])|\\n+"))) {
-            addSentence(sentence, paint, width)
-        }
+    data class Page(val start: Int, val end: Int) {
+        fun text(caption: String) = caption.substring(start, end)
     }
 
-    private fun MutableList<String>.addSentence(sentence: String, paint: TextPaint, width: Int) {
-        var rest = sentence.trim()
-        while (rest.isNotEmpty()) {
-            val layout = StaticLayout.Builder.obtain(rest, 0, rest.length, paint, width.coerceAtLeast(1))
-                .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE)
+    private val separator = Regex("[。！？!?]+[」』”’）)]*|\\n+")
+
+    fun split(text: String, paint: TextPaint, width: Int, lines: Int): List<Page> = buildList {
+        var start = 0
+        for (boundary in separator.findAll(text)) {
+            val end = boundary.range.last + 1
+            addSentence(text, start, end, paint, width, lines)
+            start = end
+        }
+        addSentence(text, start, text.length, paint, width, lines)
+    }
+
+    private fun MutableList<Page>.addSentence(
+        caption: String, sentenceStart: Int, sentenceEnd: Int, paint: TextPaint, width: Int, lines: Int
+    ) {
+        var start = sentenceStart
+        val end = (sentenceEnd - 1 downTo start).firstOrNull { !caption[it].isWhitespace() }?.plus(1) ?: return
+        while (start < end) {
+            while (start < end && caption[start].isWhitespace()) start++
+            val layout = StaticLayout.Builder.obtain(caption, start, end, paint, width.coerceAtLeast(1))
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
                 .setIncludePad(false).build()
-            if (layout.lineCount <= 2) {
-                add(rest)
-                break
-            }
-            val end = layout.getLineEnd(1).coerceAtLeast(1)
-            val boundary = (end - 1 downTo end / 2).firstOrNull { rest[it] in "，。！？、；：,.!? " }
-            var cut = boundary?.plus(1) ?: end
-            if (cut < rest.length && rest[cut - 1].isHighSurrogate()) cut++
-            rest.substring(0, cut).trim().takeIf { it.isNotEmpty() }?.let { add(it) }
-            rest = rest.substring(cut).trimStart()
+            val fit = if (layout.lineCount <= lines) end else layout.getLineEnd(lines - 1).coerceAtLeast(start + 1)
+            val boundary = (fit - 1 downTo start + (fit - start) / 2)
+                .firstOrNull { caption[it] in "，。！？、；：,.!? " }
+            var cut = if (fit < end && boundary != null) boundary + 1 else fit
+            if (cut < end && caption[cut - 1].isHighSurrogate()) cut++
+            val visibleEnd = (cut - 1 downTo start).first { !caption[it].isWhitespace() } + 1
+            add(Page(start, visibleEnd))
+            start = cut
         }
     }
 }
@@ -54,7 +68,7 @@ internal class SubtitleWindow(
     private var sizeIndex = prefs.getInt("size", 1).coerceIn(sizes.indices)
     private var bilingual = prefs.getBoolean("bilingual", false)
     private val handler = Handler(Looper.getMainLooper())
-    private var pages = emptyList<String>()
+    private var pages = emptyList<CaptionPages.Page>()
     private var page = 0
     private var source = ""
     private var translation = ""
@@ -90,7 +104,7 @@ internal class SubtitleWindow(
         views.size.setOnClickListener {
             sizeIndex = (sizeIndex + 1) % sizes.size
             prefs.edit().putInt("size", sizeIndex).apply()
-            layoutText()
+            layoutText(preservePosition = true)
             tools(true)
         }
         var fromX = 0f
@@ -142,13 +156,15 @@ internal class SubtitleWindow(
     }
 
     fun resize() {
-        val width = minOf(dp(620), metrics.widthPixels - dp(44)).coerceAtLeast(1)
+        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val width = minOf(dp(if (landscape) 760 else 620), metrics.widthPixels - dp(44)).coerceAtLeast(1)
         views.translated.maxWidth = width
+        views.translated.maxLines = if (landscape) 1 else 2
         views.original.maxWidth = width
-        params.x = 0
+        if (!dragged) params.x = 0
         params.y = if (dragged) params.y.coerceIn(0, (metrics.heightPixels - dp(94)).coerceAtLeast(0))
-            else (metrics.heightPixels * 0.12f).roundToInt()
-        layoutText()
+            else (metrics.heightPixels * if (landscape) 0.08f else 0.12f).roundToInt()
+        layoutText(preservePosition = true)
         reposition()
     }
 
@@ -181,19 +197,34 @@ internal class SubtitleWindow(
         } else update.run()
     }
 
-    private fun layoutText() {
+    fun restore(ja: String, zh: String) {
+        pending?.let(handler::removeCallbacks)
+        pending = null
+        if (zh.isBlank()) {
+            handler.removeCallbacks(hideTools)
+            views.tools.isVisible = false
+            hide()
+            return
+        }
+        source = ja
+        translation = zh
+        layoutText()
+    }
+
+    private fun layoutText(preservePosition: Boolean = false) {
+        val start = if (preservePosition) pages.getOrNull(page)?.start ?: 0 else 0
         views.translated.textSize = sizes[sizeIndex].toFloat()
         updateLabels()
         handler.removeCallbacks(advance)
-        pages = CaptionPages.split(translation, views.translated.paint, views.translated.maxWidth)
-        page = 0
+        pages = CaptionPages.split(translation, views.translated.paint, views.translated.maxWidth, views.translated.maxLines)
+        page = pages.indexOfLast { it.start <= start }.coerceAtLeast(0)
         if (pages.isNotEmpty()) showPage()
     }
 
     private fun showPage() {
         expires = false
         shownAt = SystemClock.uptimeMillis()
-        val text = pages[page]
+        val text = pages[page].text(translation)
         views.translated.text = text
         views.root.isVisible = true
         val duration = if (page < pages.lastIndex) (700L + text.length * 85L).coerceIn(1400L, 3200L)
@@ -202,6 +233,7 @@ internal class SubtitleWindow(
     }
 
     private fun hide() {
+        handler.removeCallbacks(advance)
         expires = false
         views.root.isVisible = false
         source = ""

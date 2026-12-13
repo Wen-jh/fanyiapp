@@ -60,13 +60,33 @@ class SubtitleWindowTest {
     fun longTextPaginatesWithoutLosingCharactersInPortraitAndLandscape() {
         val paint = TextPaint().apply { textSize = 38f }
         val text = "早上好。今天的天气很好，想一起去公园看看吗？我们可以带上相机，顺路买些水果。".repeat(3)
-        for (width in listOf(360, 720, 1100)) {
-            val pages = CaptionPages.split(text, paint, width)
+        for ((width, lines) in listOf(360 to 2, 720 to 1, 1100 to 1)) {
+            val pages = CaptionPages.split(text, paint, width, lines)
             assertTrue(pages.size > 1)
-            assertEquals(text, pages.joinToString(""))
-            for (page in pages) {
-                assertTrue(StaticLayout.Builder.obtain(page, 0, page.length, paint, width).build().lineCount <= 2)
+            assertEquals(text, pages.joinToString("") { it.text(text) })
+            for (page in pages.map { it.text(text) }) {
+                assertTrue(StaticLayout.Builder.obtain(page, 0, page.length, paint, width).build().lineCount <= lines)
             }
         }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun landscapeShowsOneLineAndResizingPreservesTheCurrentSentence() {
+        RuntimeEnvironment.setQualifiers("zh-rCN-w800dp-h360dp-land")
+        val app = RuntimeEnvironment.getApplication()
+        val views = OverlaySubtitleBinding.inflate(LayoutInflater.from(app))
+        val window = SubtitleWindow(app, views) {}
+        try {
+            window.render("一つ、二つ。", "字幕第一句。字幕第二句。")
+            assertEquals(1, views.translated.maxLines)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1700))
+            assertEquals("字幕第二句。", views.translated.text.toString())
+            views.size.performClick()
+            assertEquals("字幕第二句。", views.translated.text.toString())
+            RuntimeEnvironment.setQualifiers("zh-rCN-w360dp-h800dp-port")
+            window.resize()
+            assertEquals(2, views.translated.maxLines)
+            assertEquals("字幕第二句。", views.translated.text.toString())
+        } finally { window.close() }
     }
 }

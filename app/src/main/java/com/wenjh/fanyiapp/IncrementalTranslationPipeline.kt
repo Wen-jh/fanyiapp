@@ -10,32 +10,40 @@ internal class IncrementalTranslationPipeline(
     private val display: (String, String) -> Unit,
     private val failed: () -> Unit,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
-    private val previewEnabled: Boolean = true
+    private val previewEnabled: Boolean = true,
+    private val restore: (String, String) -> Unit = display
 ) {
+    private companion object {
+        const val MAX_BACKLOG_AGE_MS = 3000L
+        const val HOLD_MS = 750L
+    }
     private class Line(val text: String, var final: Boolean, val created: Long)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val queue = ArrayDeque<Line>()
     private var active: Line? = null
     private var inference: Deferred<String>? = null
     private val cache = linkedMapOf<String, String>()
-    private var committed = ""
     private var previous = ""
     private var held = ""
     private var heldUntil = 0L
     private var prefix = ""
     private var flush: Job? = null
     private var preview: Job? = null
+    private var expireInference: Job? = null
+    private var previewCandidate = ""
     private var lastPreview = ""
-    private var triedPrefix = false
     private var lastShown = ""
     private var lastTime = Long.MIN_VALUE
+    private var shownPreview = false
+    private var confirmed: Pair<String, String>? = null
+    private var confirmedAt = Long.MIN_VALUE
 
     init {
         scope.launch {
             for (ignored in wake) {
                 while (queue.isNotEmpty()) {
                     val line = queue.removeFirst()
-                    if (queue.isNotEmpty() && clock() - line.created > 3000) continue
+                    if (queue.any { it.final } && clock() - line.created >= MAX_BACKLOG_AGE_MS) continue
                     active = line
                     try {
                         val result = cache[line.text] ?: supervisorScope {
@@ -48,16 +56,26 @@ internal class IncrementalTranslationPipeline(
                         if (cache.size >= 24) cache.remove(cache.keys.first())
                         cache[line.text] = result
                         val now = clock()
-                        if (line.text == lastShown && now - lastTime < 2600L) continue
-                        if (queue.any { it.final } && now - line.created > 3800L) continue
+                        if (queue.any { it.final } && now - line.created >= MAX_BACKLOG_AGE_MS) continue
+                        if (line.final) {
+                            confirmed = line.text to result
+                            confirmedAt = now
+                        }
+                        if (line.text == lastShown && now - lastTime < 2600L) {
+                            if (line.final) shownPreview = false
+                            continue
+                        }
                         lastShown = line.text
                         lastTime = now
+                        shownPreview = !line.final
                         display(line.text, result)
                     } catch (cancel: CancellationException) {
                         ensureActive() // A superseded preview cancels only its child, never capture.
                     } catch (_: Exception) {
                         if (line.final && queue.isEmpty()) failed()
                     } finally {
+                        expireInference?.cancel()
+                        expireInference = null
                         active = null
                         inference = null
                     }
@@ -73,20 +91,39 @@ internal class IncrementalTranslationPipeline(
             if (final) running.final = true
             return
         }
+        if (!final && (queue.isNotEmpty() || running?.final == true)) return
+        if (queue.lastOrNull()?.text == text) {
+            if (final) queue.last().final = true
+            return
+        }
         if (queue.lastOrNull()?.final == false) queue.removeLast()
         if (running?.final == false) inference?.cancel()
-        if (!final && (queue.isNotEmpty() || running?.final == true)) return
-        if (queue.lastOrNull()?.text == text) return
         if (queue.size == 2) queue.removeFirst()
         queue += Line(text, final, clock())
+        if (final && running?.final == true && expireInference == null) {
+            val remaining = running.created + MAX_BACKLOG_AGE_MS - clock()
+            if (remaining <= 0) inference?.cancel()
+            else expireInference = scope.launch {
+                delay(remaining)
+                if (active === running) inference?.cancel()
+            }
+        }
         wake.trySend(Unit)
     }
 
     private fun invalidatePreview() {
         preview?.cancel()
+        previewCandidate = ""
         if (active?.final == false) inference?.cancel()
         if (queue.lastOrNull()?.final == false) queue.removeLast()
         lastPreview = ""
+        if (shownPreview) {
+            val prior = confirmed?.takeIf { clock() - confirmedAt <= 5200 }
+            lastShown = prior?.first.orEmpty()
+            lastTime = if (prior == null) Long.MIN_VALUE else confirmedAt
+            shownPreview = false
+            restore(lastShown, prior?.second.orEmpty())
+        }
     }
 
     fun offer(event: AsrEvent, now: Long) {
@@ -95,15 +132,12 @@ internal class IncrementalTranslationPipeline(
         if (text.isEmpty()) {
             if (final) {
                 invalidatePreview()
-                triedPrefix = false
-                committed = ""
                 previous = ""
                 if (prefix.isNotEmpty()) submit(prefix, true)
                 prefix = ""
             }
             return
         }
-        preview?.cancel()
         flush?.cancel()
         if (held.isNotEmpty()) {
             // A short fragment ending in a particle belongs with the next utterance.
@@ -111,59 +145,43 @@ internal class IncrementalTranslationPipeline(
             held = ""
         }
         val full = prefix + text
-        if (!full.startsWith(committed)) {
-            // Vosk revised an earlier word. Re-evaluate the corrected utterance.
-            committed = ""
-            previous = ""
-        }
         val stable = if (final) full.length else previous.commonPrefixWith(full).length
         previous = full
-        var rest = full.drop(committed.length)
-        while (rest.isNotBlank()) {
-            val cut = JapaneseCaptions.boundary(rest, stable - committed.length, final)
-            if (cut == 0) break
-            val clause = rest.take(cut)
-            submit(clause.trim(), true)
-            committed += clause
-            rest = rest.drop(cut)
-            lastPreview = ""
-            triedPrefix = false
-        }
-        rest = rest.trim()
-        if (lastPreview.isNotEmpty() && (if (final) rest != lastPreview else !rest.startsWith(lastPreview))) {
-            invalidatePreview()
-        }
+        val cut = JapaneseCaptions.boundary(full, stable, final)
+        val first = if (cut > 0) full.take(cut).trim() else full
         if (final) {
-            committed = ""
+            preview?.cancel()
+            previewCandidate = ""
+            if (lastPreview.isNotEmpty() && lastPreview != first) invalidatePreview()
             previous = ""
-            triedPrefix = false
             val joined = prefix.isNotEmpty()
             prefix = ""
             lastPreview = ""
+            var rest = full
+            var end = cut
+            while (end > 0) {
+                submit(rest.take(end).trim(), true)
+                rest = rest.drop(end).trimStart()
+                end = JapaneseCaptions.boundary(rest, rest.length, true)
+            }
             if (JapaneseCaptions.dangling(rest) && !joined) {
                 held = rest
-                heldUntil = now + 750
+                heldUntil = now + HOLD_MS
                 flush = scope.launch {
-                    delay(750)
+                    delay(HOLD_MS)
                     submit(held, true)
                     held = ""
                 }
             } else submit(rest, true)
-        } else if (!previewEnabled) return
-        else if (JapaneseCaptions.complete(rest) && rest != lastPreview) {
-            // Give ASR a chance to revise the ending. A matching final reuses this job.
-            val candidate = rest
+        } else if (previewEnabled) {
+            val candidate = if (cut > 0 || JapaneseCaptions.complete(first)) first else ""
+            if (lastPreview.isNotEmpty() && candidate != lastPreview) invalidatePreview()
+            if (candidate == previewCandidate || candidate == lastPreview) return
+            preview?.cancel()
+            previewCandidate = candidate
+            if (candidate.isEmpty()) return
             preview = scope.launch {
                 delay(180)
-                lastPreview = candidate
-                submit(candidate, false)
-            }
-        } else if (!triedPrefix && lastPreview.isEmpty() && stable - committed.length >= 12) {
-            // Continuous speech without a pause: translate one confirmed prefix, not
-            // each successive ASR hypothesis. The final replaces it on screen.
-            val candidate = full.substring(committed.length, stable).trim()
-            if (!JapaneseCaptions.dangling(candidate)) {
-                triedPrefix = true
                 lastPreview = candidate
                 submit(candidate, false)
             }
