@@ -117,3 +117,21 @@ val verifyOfflineAssets by tasks.registering {
 tasks.matching { it.name == "packageDebug" || it.name == "packageRelease" }.configureEach {
     dependsOn(verifyOfflineAssets)
 }
+
+// Robolectric 4.14.1 runs UI tests on API 34 and reads API 35 framework resources.
+// Resolve each version separately so Gradle won't evict the older one. Keep the
+// jars in the Gradle cache instead of hitting repo1.maven.org inside every test.
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdks")
+val robolectricSdks = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+}
+val prepareRobolectricSdks by tasks.registering(Sync::class) {
+    from(robolectricSdks)
+    into(robolectricSdkDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareRobolectricSdks)
+    systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+}
