@@ -1,63 +1,56 @@
 package com.wenjh.fanyiapp
 
+import android.app.Application
+import android.content.Context
 import com.arm.aichat.internal.InferenceEngineImpl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-object HyMtNativeBridge {
-    /**
-     * 系统提示词只说明角色，绝不能出现某种具体语言的名字。
-     *
-     * 旧版本写的是「请把用户给出的 OCR 文本翻译成…目标语言」，整段中文且没有点明目标语言，
-     * 1.25bit 量化的小模型会默认往中文上靠，导致无论选什么语言都输出中文。
-     * 目标语言现在由用户提示词（HyMtPromptBuilder）显式指定。
-     */
-    private const val SYSTEM_PROMPT =
-        "You are a professional translation engine. Translate the user's text into the target " +
-            "language specified in the instruction. Output only the translation, with no explanation " +
-            "and no extra notes."
+class FanyiApp : Application() {
+    internal val translator by lazy { HyMtTranslationEngine(HyMtNativeBridge(this)) { ChineseTextNormalizer.toSimplified(this, it) } }
+}
 
-    @Volatile
-    private var ready = false
-    private var nativeLibDir: String? = null
-    private var modelPath: String? = null
+internal interface Inference {
+    suspend fun prepare(progress: (String) -> Unit)
+    suspend fun generate(prompt: String, maxTokens: Int): String
+}
+
+/** The JNI library owns one process-global context. Hold the lock for ONE segment
+ * so that a large document cannot starve the subtitle service. */
+internal class HyMtNativeBridge(private val context: Context) : Inference {
+    private val mutex = Mutex()
     private var engine: InferenceEngineImpl? = null
 
-    @Synchronized
-    fun initialize(nativeLibDir: String, modelPath: String, threads: Int, contextSize: Int): Boolean {
-        release()
-        this.nativeLibDir = nativeLibDir
-        this.modelPath = modelPath
-        return runCatching {
-            val inferenceEngine = InferenceEngineImpl(nativeLibDir)
-            inferenceEngine.loadModel(modelPath)
-            inferenceEngine.prepareModel()
-            inferenceEngine.setSystemPrompt(SYSTEM_PROMPT)
-            engine = inferenceEngine
-            ready = true
-            true
-        }.getOrElse {
-            ready = false
-            engine = null
-            false
+    override suspend fun prepare(progress: (String) -> Unit) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (engine != null) return@withLock
+            val model = HyMtModelManager.prepare(context, progress)
+            ensureActive()
+            progress("正在加载 Hy-MT 1.8B")
+            val instance = InferenceEngineImpl(context.applicationInfo.nativeLibraryDir)
+            instance.loadModel(model.absolutePath)
+            try {
+                instance.prepareModel()
+                engine = instance
+            } catch (e: Exception) {
+                instance.unloadModel()
+                throw e
+            }
         }
     }
 
-    fun isReady(): Boolean = ready
-
-    @Synchronized
-    fun translate(prompt: String, maxTokens: Int, temperature: Float): String {
-        val inferenceEngine = engine ?: error("Hy-MT 引擎未初始化，请先调用 initialize()")
-        if (!ready) error("Hy-MT 引擎未就绪")
-
-        // 模型已常驻内存，只需设置 prompt 并生成
-        inferenceEngine.processPrompt(prompt, maxTokens)
-        return inferenceEngine.generateAllTokens()
-    }
-
-    @Synchronized
-    fun release() {
-        runCatching { engine?.unloadModel() }
-        runCatching { engine?.destroy() }
-        engine = null
-        ready = false
+    override suspend fun generate(prompt: String, maxTokens: Int) = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            val instance = checkNotNull(engine) { "模型尚未加载，请重试" }
+            // processSystemPrompt clears the native chat history and KV cache for a fresh segment.
+            instance.setSystemPrompt("Translate only the requested text. Output only the translation.")
+            instance.processPrompt(prompt, maxTokens)
+            val ctx = currentCoroutineContext()
+            instance.generateAllTokens { ctx.ensureActive() }
+        }
     }
 }

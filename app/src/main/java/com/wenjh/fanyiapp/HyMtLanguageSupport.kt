@@ -1,13 +1,6 @@
 package com.wenjh.fanyiapp
 
 object HyMtLanguageSupport {
-    /**
-     * OCR 识别器选择。
-     *
-     * 对应 ML Kit 的几种识别器，`ImageTranslationActivity.createTextRecognizer()`
-     * 用它做 when 分发。**不要随意往这里加值**，否则那个 when 表达式会变得不穷尽而编译失败；
-     * 语言文字系统请用 [TextScript]。
-     */
     enum class OcrScript {
         LATIN,
         CHINESE,

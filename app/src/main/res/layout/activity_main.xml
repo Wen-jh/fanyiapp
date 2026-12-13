@@ -1,448 +1,116 @@
-<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/home_background">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical" android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <LinearLayout style="@style/Row" android:paddingHorizontal="20dp" android:paddingVertical="8dp">
+        <ImageView android:layout_width="34dp" android:layout_height="34dp"
+            android:src="@drawable/ic_brand" android:importantForAccessibility="no" />
+        <TextView style="@style/Heading" android:text="@string/app_name" android:textSize="23sp"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="10dp" />
+        <Button style="@style/Quiet" android:id="@+id/about" android:text="@string/offline_badge"
+            android:contentDescription="@string/about_model" android:textSize="13sp" />
+    </LinearLayout>
+    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="24dp">
+            <LinearLayout style="@style/Row" android:id="@+id/languages"
+                android:background="@drawable/bg_card" android:padding="5dp">
+                <Button style="@style/Language" android:id="@+id/source" />
+                <ImageButton android:id="@+id/swap" android:layout_width="48dp" android:layout_height="48dp"
+                    android:background="@drawable/bg_badge" android:src="@drawable/ic_home_swap"
+                    app:tint="@color/brand" android:contentDescription="@string/swap_direction" />
+                <Button style="@style/Language" android:id="@+id/target" />
+            </LinearLayout>
 
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:fillViewport="true">
+            <LinearLayout style="@style/Card" android:id="@+id/photoCard" android:visibility="gone">
+                <ImageView android:id="@+id/preview" android:layout_width="match_parent"
+                    android:layout_height="184dp" android:scaleType="fitCenter"
+                    android:contentDescription="@string/photo_preview" android:visibility="gone" />
+                <TextView style="@style/Heading" android:text="@string/photo_title" android:layout_marginTop="6dp"/>
+                <TextView style="@style/Body" android:layout_marginTop="6dp"
+                    android:text="@string/photo_hint" />
+                <LinearLayout style="@style/Row" android:gravity="center" android:layout_marginTop="8dp">
+                    <Button style="@style/Action" android:id="@+id/camera" android:layout_width="0dp"
+                        android:layout_weight="1" android:layout_marginTop="0dp" android:text="@string/take_photo"
+                        app:icon="@drawable/ic_home_camera" app:iconGravity="textStart"/>
+                    <Button style="@style/Quiet" android:id="@+id/gallery" android:layout_width="0dp"
+                        android:layout_weight="1" android:text="@string/from_gallery"/>
+                </LinearLayout>
+            </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="20dp"
-            android:paddingTop="30dp"
-            android:paddingEnd="20dp"
-            android:paddingBottom="118dp">
+            <LinearLayout style="@style/Card" android:id="@+id/documentCard" android:visibility="gone">
+                <TextView style="@style/Heading" android:id="@+id/fileName" android:layout_marginTop="6dp"
+                    android:maxLines="2" android:ellipsize="middle" android:text="@string/document_title"/>
+                <TextView style="@style/Body" android:layout_marginTop="8dp"
+                    android:text="@string/document_hint"/>
+                <Button style="@style/Action" android:text="@string/choose_document" android:id="@+id/pickFile"
+                    app:icon="@drawable/ic_home_document" app:iconGravity="textStart"/>
+                <TextView style="@style/Body" android:gravity="center" android:textSize="12sp"
+                    android:text="@string/recent_hint"/>
+            </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/settingsButton"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="end"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/main_action_settings"
-                android:padding="8dp"
-                android:src="@drawable/ic_home_settings" />
+            <LinearLayout style="@style/Card" android:id="@+id/editor">
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Body" android:id="@+id/inputLabel" android:layout_width="0dp"
+                        android:layout_weight="1" android:text="@string/original"/>
+                    <Button style="@style/Quiet" android:text="@string/paste" android:id="@+id/paste"/>
+                    <Button style="@style/Quiet" android:text="@string/clear" android:id="@+id/clear"/>
+                </LinearLayout>
+                <EditText android:id="@+id/input" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:minLines="4" android:gravity="top|start"
+                    android:textSize="20sp" android:textColor="@color/ink" android:textColorHint="@color/muted"
+                    android:background="@null" android:paddingVertical="8dp" android:lineSpacingExtra="5dp"
+                    android:inputType="textMultiLine|textCapSentences" android:hint="@string/input_hint"
+                    android:saveEnabled="false" android:importantForAutofill="no"/>
+                <TextView style="@style/Body" android:id="@+id/count" android:gravity="end"
+                    android:textColor="@color/muted" android:textSize="12sp"/>
+            </LinearLayout>
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="@string/main_title"
-                android:textColor="@android:color/white"
-                android:textSize="34sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/main_subtitle"
-                android:textColor="#A1A1AA"
-                android:textSize="16sp" />
-
-            <!-- 输入卡片 -->
-            <LinearLayout
-                android:id="@+id/textTranslateButton"
-                android:layout_width="match_parent"
-                android:layout_height="196dp"
-                android:layout_marginTop="24dp"
-                android:background="@drawable/bg_home_input"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:gravity="top"
-                    android:text="@string/main_input_hint"
-                    android:textColor="@color/home_input_hint"
-                    android:textSize="21sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:id="@+id/sourceLanguageButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="42dp"
-                        android:background="@drawable/bg_home_chip"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="4dp">
-
-                        <TextView
-                            android:id="@+id/sourceLanguageText"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxWidth="64dp"
-                            android:singleLine="true"
-                            android:text="@string/main_language_source_default"
-                            android:textColor="#E5E7EB"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <ImageView
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
-                            android:layout_marginStart="2dp"
-                            android:src="@drawable/ic_home_chevron_down" />
-                    </LinearLayout>
-
-                    <ImageButton
-                        android:id="@+id/swapLanguageButton"
-                        android:layout_width="38dp"
-                        android:layout_height="42dp"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginEnd="2dp"
-                        android:background="@drawable/bg_home_chip"
-                        android:contentDescription="@string/text_translation_swap"
-                        android:padding="9dp"
-                        android:src="@drawable/ic_home_swap" />
-
-                    <LinearLayout
-                        android:id="@+id/targetLanguageButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="42dp"
-                        android:background="@drawable/bg_home_chip"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="4dp">
-
-                        <TextView
-                            android:id="@+id/targetLanguageText"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxWidth="64dp"
-                            android:singleLine="true"
-                            android:text="@string/main_language_target_default"
-                            android:textColor="#E5E7EB"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <ImageView
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
-                            android:layout_marginStart="2dp"
-                            android:src="@drawable/ic_home_chevron_down" />
-                    </LinearLayout>
-
-                    <Space
-                        android:layout_width="0dp"
-                        android:layout_height="1dp"
+            <LinearLayout style="@style/Row" android:id="@+id/taskState" android:visibility="gone"
+                android:layout_marginTop="14dp">
+                <ProgressBar android:id="@+id/spinner" android:layout_width="22dp" android:layout_height="22dp"
+                    android:layout_marginEnd="10dp" android:indeterminateTint="@color/brand"/>
+                <TextView style="@style/Body" android:id="@+id/status" android:accessibilityLiveRegion="polite"/>
+            </LinearLayout>
+            <Button style="@style/Action" android:id="@+id/translate" android:text="@string/translate"
+                app:icon="@drawable/ic_home_translate" app:iconGravity="textStart"/>
+            <LinearLayout style="@style/Card" android:id="@+id/resultCard" android:background="@drawable/bg_translation">
+                <LinearLayout style="@style/Row" android:id="@+id/pages">
+                    <Button style="@style/Quiet" android:id="@+id/previous" android:text="@string/previous"/>
+                    <TextView style="@style/Body" android:id="@+id/page" android:layout_width="0dp"
+                        android:layout_weight="1" android:gravity="center"/>
+                    <Button style="@style/Quiet" android:id="@+id/next" android:text="@string/next"/>
+                </LinearLayout>
+                <TextView style="@style/Body" android:id="@+id/paragraph" android:textIsSelectable="true"
+                    android:layout_marginBottom="12dp" android:saveEnabled="false" />
+                <TextView style="@style/Body" android:id="@+id/outputLabel" android:text="@string/translation"
+                    android:textColor="@color/brand" android:textStyle="bold" android:paddingVertical="6dp"/>
+                <TextView style="@style/Heading" android:id="@+id/output" android:saveEnabled="false"
+                    android:hint="@string/output_hint" android:textColorHint="@color/soft"
+                    android:minLines="2" android:textSize="20sp" android:textStyle="normal"
+                    android:textIsSelectable="true" android:layout_marginBottom="6dp"/>
+                <LinearLayout style="@style/Row" android:id="@+id/resultTools" android:gravity="end">
+                    <Button style="@style/Quiet" android:id="@+id/speak" android:text="@string/speak" />
+                    <Button style="@style/Quiet" android:id="@+id/copy" android:text="@string/copy" />
+                    <Button style="@style/Quiet" android:id="@+id/export" android:text="@string/export" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout style="@style/Card" android:id="@+id/history" android:visibility="gone">
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Heading" android:text="@string/recent_documents" android:layout_width="0dp"
                         android:layout_weight="1" />
-
-                    <ImageView
-                        android:layout_width="46dp"
-                        android:layout_height="46dp"
-                        android:background="@drawable/bg_home_chip"
-                        android:contentDescription="@string/main_action_voice"
-                        android:padding="12dp"
-                        android:src="@drawable/ic_home_mic" />
+                    <Button style="@style/Quiet" android:id="@+id/clearHistory" android:text="@string/clear_history"/>
                 </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:id="@+id/recent" />
             </LinearLayout>
-
-            <!-- 功能宫格：第一行 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:orientation="horizontal"
-                android:weightSum="2">
-
-                <LinearLayout
-                    android:id="@+id/imageTranslateButton"
-                    android:layout_width="0dp"
-                    android:layout_height="98dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_home_tile"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <FrameLayout
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
-                        android:background="@drawable/bg_tile_icon"
-                        android:backgroundTint="@color/home_icon_blue">
-
-                        <ImageView
-                            android:layout_width="21dp"
-                            android:layout_height="21dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/main_feature_image_title"
-                            android:src="@drawable/ic_home_camera" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/main_feature_image_title"
-                        android:textColor="#F2F2F4"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/subtitleTranslateButton"
-                    android:layout_width="0dp"
-                    android:layout_height="98dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_home_tile"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <FrameLayout
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
-                        android:background="@drawable/bg_tile_icon"
-                        android:backgroundTint="@color/home_icon_green">
-
-                        <ImageView
-                            android:layout_width="21dp"
-                            android:layout_height="21dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/main_feature_live_title"
-                            android:src="@drawable/ic_home_chat" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/main_feature_live_title"
-                        android:textColor="#F2F2F4"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- 功能宫格：第二行 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="horizontal"
-                android:weightSum="2">
-
-                <LinearLayout
-                    android:id="@+id/voiceTranslateButton"
-                    android:layout_width="0dp"
-                    android:layout_height="98dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_home_tile"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <FrameLayout
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
-                        android:background="@drawable/bg_tile_icon"
-                        android:backgroundTint="@color/home_icon_purple">
-
-                        <ImageView
-                            android:layout_width="21dp"
-                            android:layout_height="21dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/main_feature_voice_title"
-                            android:src="@drawable/ic_home_wave" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/main_feature_voice_title"
-                        android:textColor="#F2F2F4"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/documentTranslateButton"
-                    android:layout_width="0dp"
-                    android:layout_height="98dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_home_tile"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <FrameLayout
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
-                        android:background="@drawable/bg_tile_icon"
-                        android:backgroundTint="@color/home_icon_cyan">
-
-                        <ImageView
-                            android:layout_width="21dp"
-                            android:layout_height="21dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/main_feature_document_title"
-                            android:src="@drawable/ic_home_document" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/main_feature_document_title"
-                        android:textColor="#F2F2F4"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- 屏幕翻译入口 -->
-            <LinearLayout
-                android:id="@+id/screenTranslateButton"
-                android:layout_width="match_parent"
-                android:layout_height="86dp"
-                android:layout_marginTop="16dp"
-                android:background="@drawable/bg_home_tile"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp">
-
-                <FrameLayout
-                    android:layout_width="38dp"
-                    android:layout_height="38dp"
-                    android:background="@drawable/bg_tile_icon"
-                    android:backgroundTint="@color/home_icon_pale">
-
-                    <ImageView
-                        android:layout_width="21dp"
-                        android:layout_height="21dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@string/main_feature_screen_title"
-                        android:src="@drawable/ic_home_screen" />
-                </FrameLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/main_feature_screen_title"
-                        android:textColor="#F2F2F4"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/main_feature_screen_subtitle"
-                        android:textColor="#8A8A8E"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:rotation="-90"
-                    android:src="@drawable/ic_home_chevron_down" />
-            </LinearLayout>
+            <include android:id="@+id/subtitles" layout="@layout/subtitle_controls"/>
         </LinearLayout>
     </ScrollView>
-
-    <!-- 悬浮实时字幕入口 -->
-    <LinearLayout
-        android:id="@+id/realtimeSubtitleButton"
-        android:layout_width="match_parent"
-        android:layout_height="72dp"
-        android:layout_gravity="bottom"
-        android:layout_marginStart="20dp"
-        android:layout_marginEnd="20dp"
-        android:layout_marginBottom="26dp"
-        android:background="@drawable/bg_realtime_pill"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp">
-
-        <FrameLayout
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:background="@drawable/bg_realtime_icon">
-
-            <ImageView
-                android:layout_width="25dp"
-                android:layout_height="25dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/main_realtime_title"
-                android:src="@drawable/ic_home_realtime" />
-        </FrameLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/main_realtime_title"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:text="@string/main_realtime_subtitle"
-                android:textColor="#8A8A8E"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:rotation="-90"
-            android:src="@drawable/ic_home_chevron_down" />
-    </LinearLayout>
-</FrameLayout>
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/navigation" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="@color/card" android:saveEnabled="false"
+        app:itemTextColor="@color/nav_item" app:itemIconTint="@color/nav_item"
+        app:labelVisibilityMode="labeled" app:menu="@menu/navigation" />
+</LinearLayout>

@@ -49,7 +49,7 @@ class VoskModelManager(
     }
 
     fun hasRequiredModelFiles(modelDir: File): Boolean {
-        return REQUIRED_MODEL_PATHS.all { relativePath -> File(modelDir, relativePath).isFile }
+        return REQUIRED_MODEL_PATHS.all { relativePath -> File(modelDir, relativePath).length() > 0L }
     }
 
     fun prepareModel(
@@ -101,7 +101,7 @@ class VoskModelManager(
     private fun calculateAssetDirSize(assetManager: android.content.res.AssetManager, path: String): Long {
         val children = assetManager.list(path).orEmpty()
         if (children.isEmpty()) {
-            return runCatching { assetManager.openFd(path).length }.getOrElse {
+            return runCatching { assetManager.openFd(path).use { it.length } }.getOrElse {
                 runCatching {
                     var size = 0L
                     assetManager.open(path).use { input ->

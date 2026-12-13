@@ -3,15 +3,6 @@ package com.wenjh.fanyiapp
 import android.content.Context
 import android.util.Log
 
-/**
- * 繁体 -> 简体转换。
- *
- * Whisper 多语言模型识别中文时默认输出繁体（"很高興認識你"），
- * 这里用 OpenCC 的 TSCharacters 表做逐字映射，保证界面显示简体。
- *
- * 映射表放在 assets/text/ts_characters.txt，格式为「繁简繁简…」连续字符，
- * 每两个字符构成一组映射，全表约 3000 组、18KB。
- */
 object ChineseTextNormalizer {
 
     private const val TAG = "ChineseTextNormalizer"

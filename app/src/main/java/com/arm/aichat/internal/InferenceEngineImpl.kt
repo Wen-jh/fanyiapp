@@ -38,9 +38,10 @@ class InferenceEngineImpl(
     }
 
     @Synchronized
-    fun generateAllTokens(): String {
+    fun generateAllTokens(checkActive: () -> Unit): String {
         val builder = StringBuilder()
         while (true) {
+            checkActive()
             val token = generateNextToken() ?: break
             builder.append(token)
         }

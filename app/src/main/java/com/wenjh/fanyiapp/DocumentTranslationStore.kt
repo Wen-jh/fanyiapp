@@ -12,9 +12,7 @@ data class DocumentTranslationRecord(
     val timestamp: Long,
     val paragraphs: List<String>,
     val translations: List<String>
-) {
-    fun previewText(): String = translations.firstOrNull().orEmpty()
-}
+)
 
 /** 最近翻译的本地存储（SharedPreferences + JSON，量小、无需数据库）。 */
 object DocumentTranslationStore {

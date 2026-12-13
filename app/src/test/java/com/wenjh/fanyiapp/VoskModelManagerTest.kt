@@ -7,7 +7,7 @@ import java.io.File
 class VoskModelManagerTest {
     @Test
     fun resolveModelState_reportsPreparingWhenModelMissing() {
-        val root = createTempDir(prefix = "vosk-model-test-")
+        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
         val manager = VoskModelManager()
 
         val state = manager.resolveModelState(root)
@@ -18,7 +18,7 @@ class VoskModelManagerTest {
 
     @Test
     fun resolveModelState_reportsReadyWhenModelMarkerExists() {
-        val root = createTempDir(prefix = "vosk-model-test-")
+        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
         val modelDir = File(root, VoskModelManager.MODEL_DIR_NAME)
         modelDir.mkdirs()
         File(modelDir, ".ready").writeText("ok")
@@ -32,7 +32,7 @@ class VoskModelManagerTest {
 
     @Test
     fun hasRequiredModelFiles_rejectsPlaceholderOnlyDirectory() {
-        val root = createTempDir(prefix = "vosk-model-test-")
+        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
         File(root, "README.txt").writeText("placeholder")
         val manager = VoskModelManager()
 
@@ -42,7 +42,7 @@ class VoskModelManagerTest {
 
     @Test
     fun hasRequiredModelFiles_acceptsExpectedVoskLayout() {
-        val root = createTempDir(prefix = "vosk-model-test-")
+        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
         File(root, "am").mkdirs()
         File(root, "conf").mkdirs()
         File(root, "graph/phones").mkdirs()
@@ -59,12 +59,16 @@ class VoskModelManagerTest {
 
     @Test
     fun hasRequiredModelFiles_rejectsZipStyleWrapperDirectoryUntilUnwrapped() {
-        val root = createTempDir(prefix = "vosk-model-test-")
+        val root = kotlin.io.path.createTempDirectory("vosk-model-test-").toFile()
         val wrapped = File(root, "vosk-model-small-ja-0.22")
         File(wrapped, "am").mkdirs()
         File(wrapped, "conf").mkdirs()
         File(wrapped, "am/final.mdl").writeText("x")
         File(wrapped, "conf/model.conf").writeText("x")
+        File(wrapped, "graph/phones").mkdirs()
+        File(wrapped, "graph/Gr.fst").writeText("x")
+        File(wrapped, "graph/HCLr.fst").writeText("x")
+        File(wrapped, "graph/phones/word_boundary.int").writeText("x")
         val manager = VoskModelManager()
 
         assertEquals(false, manager.hasRequiredModelFiles(root))

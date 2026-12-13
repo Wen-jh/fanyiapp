@@ -1,340 +1,293 @@
 package com.wenjh.fanyiapp
 
-import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.view.Window
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.text.format.DateFormat
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.wenjh.fanyiapp.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var sourceLanguageText: TextView
-    private lateinit var targetLanguageText: TextView
+    private val vm by viewModels<WorkspaceViewModel>()
+    private val state get() = vm.state.value
+    private lateinit var ui: ActivityMainBinding
+    private lateinit var controls: SubtitleControls
+    private val speech = LocalSpeech(this, ::notice)
+    private var cameraFile: File? = null
+    private var rendering = false
+    private var previousPanel: Panel? = null
+    private var previousHistory: List<DocumentTranslationRecord>? = null
+    private val modes = mapOf(R.id.nav_text to Mode.TEXT, R.id.nav_photo to Mode.PHOTO,
+        R.id.nav_document to Mode.DOCUMENT, R.id.nav_subtitles to Mode.SUBTITLES)
 
-    private var sourceLanguage = UiLanguage("zh", "简体中文")
-    private var targetLanguage = UiLanguage("en", "英语")
-
-    private val languageOptions = listOf(
-        UiLanguage("zh", "简体中文"),
-        UiLanguage("zh-Hant", "繁体中文"),
-        UiLanguage("en", "英语"),
-        UiLanguage("ja", "日语"),
-        UiLanguage("ko", "韩语"),
-        UiLanguage("it", "意大利语"),
-        UiLanguage("fr", "法语"),
-        UiLanguage("es", "西班牙语（西班牙）"),
-        UiLanguage("es-MX", "西班牙语（墨西哥）"),
-        UiLanguage("pt-PT", "葡萄牙语（葡萄牙）"),
-        UiLanguage("pt-BR", "葡萄牙语（巴西）"),
-        UiLanguage("vi", "越南语"),
-        UiLanguage("de", "德语"),
-        UiLanguage("ru", "俄语")
-    )
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = cameraFile ?: return@registerForActivityResult
+        cameraFile = null
+        if (success && file.length() > 0) vm.photo(uri(file), file) else file.delete()
+    }
+    private val gallery = registerForActivityResult(ActivityResultContracts.GetContent()) { it?.let { uri -> vm.photo(uri) } }
+    private val document = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::document) }
+    private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val record = state.panels[Mode.DOCUMENT]?.record ?: return@registerForActivityResult
+        if (uri != null) lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { out ->
+                        record.translations.forEach { text ->
+                            out.write(text)
+                            out.newLine()
+                            out.newLine()
+                        }
+                    }
+                }
+            }
+            notice(if (result.isSuccess) "译文已保存" else "保存失败，请重新选择位置")
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        sourceLanguageText = findViewById(R.id.sourceLanguageText)
-        targetLanguageText = findViewById(R.id.targetLanguageText)
-        updateLanguageText()
-
-        findViewById<View>(R.id.sourceLanguageButton).setOnClickListener {
-            showLanguagePicker(selectingSource = true)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ui = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(ui.root)
+        ViewCompat.setOnApplyWindowInsetsListener(ui.root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
         }
-        findViewById<View>(R.id.targetLanguageButton).setOnClickListener {
-            showLanguagePicker(selectingSource = false)
-        }
-        findViewById<View>(R.id.swapLanguageButton).setOnClickListener {
-            swapLanguages()
-        }
-        findViewById<View>(R.id.textTranslateButton).setOnClickListener {
-            startActivity(Intent(this, TextTranslationActivity::class.java))
-        }
-        findViewById<View>(R.id.imageTranslateButton).setOnClickListener {
-            startActivity(Intent(this, ImageTranslationActivity::class.java))
-        }
-        findViewById<View>(R.id.subtitleTranslateButton).setOnClickListener {
-            startActivity(
-                Intent(this, ConversationTranslationActivity::class.java).apply {
-                    putExtra(ConversationTranslationActivity.EXTRA_SOURCE_LANGUAGE_CODE, sourceLanguage.code)
-                    putExtra(ConversationTranslationActivity.EXTRA_TARGET_LANGUAGE_CODE, targetLanguage.code)
-                }
-            )
-        }
-        findViewById<View>(R.id.voiceTranslateButton).setOnClickListener {
-            startActivity(Intent(this, SubtitleControlActivity::class.java))
-        }
-        findViewById<View>(R.id.documentTranslateButton).setOnClickListener {
-            startActivity(Intent(this, DocumentTranslationActivity::class.java))
-        }
-        findViewById<View>(R.id.screenTranslateButton).setOnClickListener {
-            Toast.makeText(this, R.string.main_coming_soon, Toast.LENGTH_SHORT).show()
-        }
-        findViewById<View>(R.id.realtimeSubtitleButton).setOnClickListener {
-            startActivity(Intent(this, SubtitleControlActivity::class.java))
-        }
-        findViewById<View>(R.id.settingsButton).setOnClickListener {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
+        controls = SubtitleControls(this, ui.subtitles)
+        cameraFile = savedInstanceState?.getString("camera")?.let(::File)
+        bind()
+        if (savedInstanceState == null) handle(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { vm.state.collect(::render) }
+                launch { SubtitleOverlayService.state.collect(controls::render) }
             }
-            startActivity(intent)
         }
     }
 
-    private fun showLanguagePicker(selectingSource: Boolean) {
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
 
-        var pendingSource = sourceLanguage
-        var pendingTarget = targetLanguage
-        var activeSource = selectingSource
+    private fun handle(intent: Intent) {
+        if (intent.getBooleanExtra(SubtitleOverlayService.OPEN_SUBTITLES, false)) vm.switch(Mode.SUBTITLES)
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            vm.switch(Mode.TEXT)
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { vm.edit(it.toString()) }
+        }
+    }
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_language_picker)
-            setPadding(dp(18), dp(18), dp(18), 0)
+    private fun bind() = with(ui) {
+        navigation.setOnItemSelectedListener { item ->
+            val mode = modes.getValue(item.itemId)
+            if (mode != state.mode) {
+                speech.stop()
+                hideKeyboard()
+                previousPanel = null
+                vm.switch(mode)
+                scroll.post { scroll.scrollTo(0, 0) }
+            }
+            true
         }
+        about.setOnClickListener {
+            MaterialAlertDialogBuilder(this@MainActivity).setTitle("灵译  ·  ${BuildConfig.VERSION_NAME}")
+                .setMessage("翻译  ·  Hy-MT 1.5 1.8B\n日语识别  ·  Vosk\n图片识别  ·  本地 ML Kit\n\n模型随安装包提供，首次使用需解包。翻译不需要网络。文档记录可在文档页清除。朗读使用系统已安装的离线语音。")
+                .setPositiveButton("知道了", null).show()
+        }
+        source.setOnClickListener { chooseLanguage(true) }
+        target.setOnClickListener { chooseLanguage(false) }
+        swap.setOnClickListener { vm.change(state.pair.swap(state.panel.input), state.mode == Mode.TEXT) }
+        input.doAfterTextChanged { if (!rendering) vm.edit(it.toString()) }
+        paste.setOnClickListener {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            val value = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text else null
+            if (value.isNullOrBlank()) notice("剪贴板中没有文本") else vm.edit(value.toString())
+        }
+        clear.setOnClickListener { speech.stop(); vm.clear() }
+        translate.setOnClickListener {
+            hideKeyboard()
+            speech.stop()
+            if (state.panel.busy) vm.cancel() else vm.translate()
+        }
+        copy.setOnClickListener {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("译文", output.text))
+            notice("译文已复制")
+        }
+        speak.setOnClickListener { speech.play(output.text.toString(), state.pair.target.code) }
+        camera.setOnClickListener {
+            runCatching {
+                val dir = File(cacheDir, "camera").apply { mkdirs() }
+                val file = File.createTempFile("capture-", ".jpg", dir)
+                cameraFile = file
+                this@MainActivity.camera.launch(uri(file))
+            }.onFailure {
+                cameraFile?.delete()
+                cameraFile = null
+                notice("无法打开相机，请从相册选择图片")
+            }
+        }
+        gallery.setOnClickListener {
+            runCatching { this@MainActivity.gallery.launch("image/*") }.onFailure { notice("无法打开相册") }
+        }
+        pickFile.setOnClickListener {
+            val types = DocumentTextExtractor.types.keys + "application/octet-stream"
+            runCatching { document.launch(types.toTypedArray()) }.onFailure { notice("无法打开文件选择器") }
+        }
+        export.setOnClickListener {
+            val file = state.panel.record?.fileName ?: return@setOnClickListener
+            runCatching { this@MainActivity.export.launch(file.substringBeforeLast('.') + "-译文.txt") }
+                .onFailure { notice("无法打开保存位置") }
+        }
+        previous.setOnClickListener { vm.page(state.panel.page - 1) }
+        next.setOnClickListener { vm.page(state.panel.page + 1) }
+        clearHistory.setOnClickListener {
+            MaterialAlertDialogBuilder(this@MainActivity).setTitle("清除本机文档记录？")
+                .setMessage("将移除最近的原文和译文。原文件及导出的文件会保留。")
+                .setNegativeButton("取消", null).setPositiveButton("清除") { _, _ ->
+                    vm.clear()
+                    vm.history(clear = true)
+                }.show()
+        }
+    }
 
-        val titleRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
+    private fun chooseLanguage(from: Boolean) {
+        val options = with(HyMtLanguageSupport) {
+            (if (from) sourceLanguages else targetLanguages)
+                .filter { !from || state.mode != Mode.PHOTO || PhotoReader.supported(it) }
+                .sortedBy { listOf("auto", "zh", "en", "ja", "ko", "zh-Hant").indexOf(it.code).let { n ->
+                    if (n < 0) Int.MAX_VALUE else n
+                } }
         }
-        val cancel = TextView(this).apply {
-            text = getString(R.string.main_language_picker_cancel)
-            setTextColor(Color.parseColor("#5EA1FF"))
-            textSize = 18f
-            gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { dialog.dismiss() }
-        }
-        val title = TextView(this).apply {
-            text = getString(R.string.main_language_picker_title)
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        val done = TextView(this).apply {
-            text = getString(R.string.main_language_picker_done)
-            setTextColor(Color.parseColor("#5EA1FF"))
-            textSize = 18f
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            setOnClickListener {
-                sourceLanguage = pendingSource
-                targetLanguage = pendingTarget
-                updateLanguageText()
+        val selected = if (from) state.pair.source else state.pair.target
+        MaterialAlertDialogBuilder(this).setTitle(if (from) "原文语言" else "译文语言")
+            .setSingleChoiceItems(options.map { it.uiLabel }.toTypedArray(), options.indexOf(selected)) { dialog, i ->
+                vm.change(state.pair.select(options[i], from))
                 dialog.dismiss()
-            }
-        }
-        titleRow.addView(cancel, LinearLayout.LayoutParams(0, dp(48), 1f))
-        titleRow.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
-        titleRow.addView(done, LinearLayout.LayoutParams(0, dp(48), 1f))
-        root.addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
-
-        val switchRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(26), 0, dp(24))
-        }
-        root.addView(
-            switchRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        )
-
-        val sideLabel = TextView(this).apply {
-            setTextColor(Color.parseColor("#A1A1AA"))
-            textSize = 16f
-            setPadding(dp(22), 0, 0, dp(12))
-        }
-        root.addView(
-            sideLabel,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        )
-
-        val listContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_language_option)
-            setPadding(dp(18), 0, dp(18), 0)
-        }
-        val scroll = ScrollView(this).apply {
-            addView(listContainer)
-        }
-        root.addView(
-            scroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
-
-        fun render() {
-            switchRow.removeAllViews()
-            switchRow.addView(
-                createDialogLanguagePill(pendingSource.name, activeSource) {
-                    activeSource = true
-                    render()
-                },
-                LinearLayout.LayoutParams(dp(126), dp(52))
-            )
-            switchRow.addView(createDialogSwapButton {
-                val oldSource = pendingSource
-                pendingSource = pendingTarget
-                pendingTarget = oldSource
-                render()
-            })
-            switchRow.addView(
-                createDialogLanguagePill(pendingTarget.name, !activeSource) {
-                    activeSource = false
-                    render()
-                },
-                LinearLayout.LayoutParams(dp(126), dp(52))
-            )
-
-            sideLabel.text = if (activeSource) {
-                getString(R.string.main_language_source_label)
-            } else {
-                getString(R.string.main_language_target_label)
-            }
-
-            val checkedLanguage = if (activeSource) pendingSource else pendingTarget
-            listContainer.removeAllViews()
-            languageOptions.forEachIndexed { index, language ->
-                listContainer.addView(
-                    createLanguageRow(
-                        language = language,
-                        checked = language.code == checkedLanguage.code,
-                        showDivider = index < languageOptions.lastIndex
-                    ) {
-                        if (activeSource) {
-                            pendingSource = language
-                        } else {
-                            pendingTarget = language
-                        }
-                        render()
-                    }
-                )
-            }
-        }
-
-        render()
-        dialog.setContentView(root)
-        dialog.show()
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
+            }.setNegativeButton("取消", null).show()
     }
 
-    private fun createDialogLanguagePill(
-        label: String,
-        selected: Boolean,
-        onClick: () -> Unit
-    ): LinearLayout {
-        return LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundResource(R.drawable.bg_home_chip)
-            setOnClickListener { onClick() }
+    private fun render(s: Workspace) = with(ui) {
+        rendering = true
+        val p = s.panel
+        val text = s.mode == Mode.TEXT
+        val photo = s.mode == Mode.PHOTO
+        val doc = s.mode == Mode.DOCUMENT
+        val live = s.mode == Mode.SUBTITLES
+        val id = modes.entries.first { it.value == s.mode }.key
+        if (navigation.selectedItemId != id) navigation.selectedItemId = id
+        subtitles.root.isVisible = live
+        languages.isVisible = !live
+        source.text = s.pair.source.uiLabel
+        target.text = s.pair.target.uiLabel
+        source.contentDescription = "原文语言，${source.text}"
+        target.contentDescription = "译文语言，${target.text}"
+        listOf(source, target, swap).forEach { it.isEnabled = !s.busy }
+        photoCard.isVisible = photo
+        preview.isVisible = p.photo != null
+        preview.setImageBitmap(p.photo)
+        documentCard.isVisible = doc
+        fileName.text = p.document?.name ?: "文档翻译"
+        pickFile.text = if (p.document == null) "选择文档" else "更换文档"
+        listOf(camera, gallery, pickFile, paste, clear, input).forEach { it.isEnabled = !p.busy }
+        editor.isVisible = text || (photo && p.input.isNotEmpty())
+        inputLabel.text = if (photo) "识别原文" else "原文"
+        paste.isVisible = text
+        clear.isVisible = p.input.isNotEmpty()
+        if (input.text.toString() != p.input) {
+            input.setText(p.input)
+            input.setSelection(p.input.length)
+        }
+        count.text = getString(R.string.input_count, p.input.length)
+        taskState.isVisible = p.message.isNotBlank()
+        status.text = p.message
+        status.setTextColor(getColor(if (p.error) R.color.danger else R.color.soft))
+        spinner.isVisible = p.busy
+        translate.isVisible = text || p.busy || p.photo != null || p.document != null
+        translate.isEnabled = p.busy || p.input.isNotBlank() || p.photo != null || p.document != null
+        translate.text = when {
+            p.busy -> "取消"
+            photo && p.input.isBlank() -> "重新识别并翻译"
+            p.record != null || p.output.isNotEmpty() -> "重新翻译"
+            else -> "翻译"
+        }
+        val record = p.record
+        val result = record?.translations?.getOrNull(p.page) ?: p.output
+        resultCard.isVisible = text || result.isNotEmpty()
+        resultTools.isVisible = result.isNotEmpty()
+        output.text = result
+        outputLabel.text = record?.languagePair ?: "译文  ·  ${s.pair.target.uiLabel}"
+        speak.isVisible = !doc
+        pages.isVisible = record != null
+        paragraph.isVisible = record != null
+        export.isVisible = record != null
+        if (record != null) {
+            page.text = getString(R.string.page_count, p.page + 1, record.paragraphs.size)
+            previous.isEnabled = p.page > 0
+            next.isEnabled = p.page < record.paragraphs.lastIndex
+            paragraph.text = record.paragraphs.getOrNull(p.page)
+        }
+        history.isVisible = doc && s.recent.isNotEmpty() && !s.busy
+        if (previousHistory !== s.recent) renderHistory(s.recent)
+        if (previousPanel?.busy == true && !p.busy && result.isNotEmpty()) {
+            scroll.post { scroll.smoothScrollTo(0, resultCard.top) }
+        }
+        previousPanel = p
+        rendering = false
+    }
 
-            val text = TextView(this@MainActivity).apply {
-                text = label
-                setTextColor(if (selected) Color.parseColor("#2F8CFF") else Color.WHITE)
-                textSize = 18f
-                typeface = Typeface.DEFAULT_BOLD
-                ellipsize = TextUtils.TruncateAt.END
-                maxWidth = dp(88)
-                maxLines = 1
-            }
-            val chevron = ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_home_chevron_down)
-                rotation = if (selected) 180f else 0f
-            }
-            addView(text)
-            addView(chevron, LinearLayout.LayoutParams(dp(18), dp(18)).apply {
-                marginStart = dp(4)
+    private fun renderHistory(items: List<DocumentTranslationRecord>) {
+        previousHistory = items
+        ui.recent.removeAllViews()
+        val pad = (resources.displayMetrics.density * 14).toInt()
+        items.forEach { item ->
+            ui.recent.addView(TextView(this).apply {
+                text = getString(R.string.recent_info, item.fileName, item.languagePair, DateFormat.format("MM-dd HH:mm", item.timestamp))
+                textSize = 15f
+                setLineSpacing(pad / 3f, 1f)
+                setTextColor(getColor(R.color.ink))
+                setPadding(0, pad, 0, pad)
+                setOnClickListener {
+                    vm.show(item)
+                    ui.scroll.post { ui.scroll.scrollTo(0, ui.resultCard.top) }
+                }
             })
         }
     }
 
-    private fun createDialogSwapButton(onClick: () -> Unit): ImageButton {
-        return ImageButton(this).apply {
-            setImageResource(R.drawable.ic_home_swap)
-            background = null
-            contentDescription = getString(R.string.text_translation_swap)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(52)).apply {
-                marginStart = dp(12)
-                marginEnd = dp(12)
-            }
-        }
+    private fun uri(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+    private fun notice(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun hideKeyboard() {
+        ui.input.clearFocus()
+        WindowCompat.getInsetsController(window, ui.root).hide(WindowInsetsCompat.Type.ime())
     }
-
-    private fun createLanguageRow(
-        language: UiLanguage,
-        checked: Boolean,
-        showDivider: Boolean,
-        onClick: () -> Unit
-    ): LinearLayout {
-        val wrapper = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setOnClickListener { onClick() }
-        }
-        val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 0)
-        }
-        val label = TextView(this).apply {
-            text = language.name
-            setTextColor(Color.parseColor("#F4F4F5"))
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val radio = View(this).apply {
-            setBackgroundResource(if (checked) R.drawable.bg_radio_checked else R.drawable.bg_radio_unchecked)
-        }
-        row.addView(label, LinearLayout.LayoutParams(0, dp(72), 1f))
-        row.addView(radio, LinearLayout.LayoutParams(dp(28), dp(28)))
-        wrapper.addView(row, LinearLayout.LayoutParams.MATCH_PARENT, dp(72))
-        if (showDivider) {
-            wrapper.addView(View(this).apply {
-                setBackgroundColor(Color.parseColor("#454545"))
-            }, LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        }
-        return wrapper
+    override fun onSaveInstanceState(outState: Bundle) {
+        cameraFile?.let { outState.putString("camera", it.absolutePath) }
+        super.onSaveInstanceState(outState)
     }
-
-    private fun swapLanguages() {
-        val oldSource = sourceLanguage
-        sourceLanguage = targetLanguage
-        targetLanguage = oldSource
-        updateLanguageText()
-    }
-
-    private fun updateLanguageText() {
-        sourceLanguageText.text = sourceLanguage.name
-        targetLanguageText.text = targetLanguage.name
-    }
-
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
-
-    private data class UiLanguage(
-        val code: String,
-        val name: String
-    )
+    override fun onStop() { speech.stop(); super.onStop() }
+    override fun onDestroy() { speech.close(); super.onDestroy() }
 }

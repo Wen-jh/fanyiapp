@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,10 +13,9 @@ android {
         applicationId = "com.wenjh.fanyiapp"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "2.0.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -45,6 +46,10 @@ android {
         jvmTarget = "17"
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true
@@ -60,8 +65,7 @@ android {
     }
 
     androidResources {
-        // onnx 为 int8 量化模型，压缩收益极低，不压缩可显著加快首次释放到私有目录
-        noCompress += listOf("gguf", "bin", "model", "txt", "onnx", "fst")
+        noCompress += listOf("gguf", "bin", "model", "txt", "fst")
     }
 }
 
@@ -70,12 +74,10 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.activity:activity-ktx:1.9.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.1")
-    implementation("androidx.lifecycle:lifecycle-service:2.8.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
-    implementation("com.google.mlkit:translate:17.0.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
@@ -83,10 +85,35 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation("com.alphacephei:vosk-android:0.3.75")
 
-    // 内置离线语音合成：sherpa-onnx 预编译 AAR（由 CI 下载到 app/libs/）
-    implementation(files("libs/sherpa-onnx.aar"))
-
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
+    testImplementation("org.json:json:20240303")
+}
+
+// A debug APK missing the model can install successfully but never translate.
+val verifyOfflineAssets by tasks.registering {
+    val assets = layout.projectDirectory.dir("src/main/assets")
+    val model = assets.file("hy_mt/Hy-MT1.5-1.8B-1.25bit.gguf").asFile
+    val checksum = assets.file("hy_mt.sha256").asFile
+    inputs.files(model, checksum)
+    doLast {
+        check(model.isFile) { "Missing Hy-MT model. Run bash scripts/prepare-model.sh first." }
+        val digest = MessageDigest.getInstance("SHA-256")
+        model.inputStream().buffered().use { input ->
+            val buf = ByteArray(262144)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        check(digest.digest().joinToString("") { "%02x".format(it) } == checksum.readText().trim()) {
+            "Hy-MT checksum mismatch. Run bash scripts/prepare-model.sh again."
+        }
+        check(assets.file("model-ja-small/am/final.mdl").asFile.length() > 0) { "Missing Japanese ASR model" }
+    }
+}
+tasks.matching { it.name == "packageDebug" || it.name == "packageRelease" }.configureEach {
+    dependsOn(verifyOfflineAssets)
 }

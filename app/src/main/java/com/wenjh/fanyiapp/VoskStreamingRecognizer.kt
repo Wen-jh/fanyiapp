@@ -7,13 +7,17 @@ import java.io.Closeable
 import java.io.File
 
 sealed class AsrEvent {
-    data class Partial(val text: String) : AsrEvent()
-    data class Final(val text: String) : AsrEvent()
+    abstract val text: String
+    data class Partial(override val text: String) : AsrEvent()
+    data class Final(override val text: String) : AsrEvent()
 }
 
 class VoskStreamingRecognizer(modelDir: File, sampleRate: Float) : Closeable {
     private val model = Model(modelDir.absolutePath)
-    private val recognizer = Recognizer(model, sampleRate)
+    private val recognizer = try { Recognizer(model, sampleRate) } catch (e: Exception) {
+        model.close()
+        throw e
+    }
     private var lastPartial: String = ""
     private var lastFinal: String = ""
 
@@ -64,14 +68,8 @@ class VoskStreamingRecognizer(modelDir: File, sampleRate: Float) : Closeable {
         } else {
             nextPartialEvent(recognizer.partialResult, lastPartial, lastFinal)?.also { event ->
                 lastPartial = event.text
+                lastFinal = ""
             }
-        }
-    }
-
-    fun flushFinal(): AsrEvent.Final? {
-        return nextFinalEvent(recognizer.finalResult, lastFinal)?.also { event ->
-            lastFinal = event.text
-            lastPartial = ""
         }
     }
 

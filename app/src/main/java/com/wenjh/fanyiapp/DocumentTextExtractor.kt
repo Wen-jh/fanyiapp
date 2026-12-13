@@ -3,170 +3,165 @@ package com.wenjh.fanyiapp
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.io.BufferedInputStream
-import java.util.zip.ZipInputStream
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.File
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CharacterCodingException
+import java.util.zip.ZipFile
 
-/**
- * 从 .docx / .pptx 中抽取纯文本。
- *
- * 这两种格式本质上都是 OOXML（zip + xml），因此这里直接用 [ZipInputStream] 解开，
- * 再用正则把 `<w:t>` / `<a:t>` 中的文本节点取出来，不需要引入额外的解析库。
- */
-object DocumentTextExtractor {
+internal data class SourceDocument(val name: String, val paragraphs: List<String>)
 
-    const val MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    const val MIME_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+internal object DocumentTextExtractor {
+    val types = mapOf(
+        "text/plain" to "txt",
+        "application/msword" to "doc",
+        "application/vnd.ms-powerpoint" to "ppt",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "pptx"
+    )
+    private const val MAX_FILE = 32 * 1024 * 1024
+    private const val MAX_XML = 12 * 1024 * 1024
+    private const val TOO_LARGE = "文档过大，请拆分后重试（最多 32 MB、10 万字或 2000 段）"
 
-    /** 单个文档最多保留的段落数，避免超大文档把内存撑爆。 */
-    private const val MAX_PARAGRAPHS = 400
-
-    /** 单段最大字符数。 */
-    private const val MAX_PARAGRAPH_CHARS = 3000
-
-    /** 一个文档最多读取的 XML 字符数，超出部分直接丢弃。 */
-    private const val MAX_TOTAL_CHARS = 2_000_000
-
-    private val WORD_TEXT = Regex("<w:t[^>]*>(.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
-    private val WORD_PARAGRAPH_BREAK = Regex("</w:p>")
-    private val PPT_TEXT = Regex("<a:t>(.*?)</a:t>", RegexOption.DOT_MATCHES_ALL)
-    private val PPT_PARAGRAPH_BREAK = Regex("</a:p>")
-    private val PPT_SLIDE_ENTRY = Regex("ppt/slides/slide(\\d+)\\.xml")
-
-    sealed class Result {
-        data class Success(val paragraphs: List<String>) : Result()
-        data object UnsupportedFormat : Result()
-        data object Empty : Result()
-        data class Failure(val message: String) : Result()
-    }
-
-    fun extract(context: Context, uri: Uri, displayName: String): Result {
-        val lowerName = displayName.lowercase()
-        val isDocx = lowerName.endsWith(".docx")
-        val isPptx = lowerName.endsWith(".pptx")
-        if (!isDocx && !isPptx) return Result.UnsupportedFormat
-
-        val entries = runCatching { readRelevantEntries(context, uri, isPptx) }
-            .getOrElse { return Result.Failure(it.message ?: it.javaClass.simpleName) }
-
-        val paragraphs = if (isDocx) {
-            parseWord(entries["word/document.xml"].orEmpty())
-        } else {
-            parsePowerPoint(entries)
+    fun read(context: Context, uri: Uri): SourceDocument {
+        val resolver = context.contentResolver
+        val column = OpenableColumns.DISPLAY_NAME
+        val name = runCatching {
+            resolver.query(uri, arrayOf(column), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(it.getColumnIndexOrThrow(column)) else null
+            }
+        }.getOrNull() ?: "未命名文档"
+        val ext = name.substringAfterLast('.', "").lowercase().takeIf { it in types.values }
+            ?: types[resolver.getType(uri)] ?: error("请选择 TXT、Word 或 PowerPoint 文件")
+        val temp = File.createTempFile("import-", ".$ext", context.cacheDir)
+        return try {
+            val stream = resolver.openInputStream(uri) ?: error("无法读取文档，请重新选择")
+            stream.use { input -> temp.outputStream().use { output ->
+                val buffer = ByteArray(65536)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_FILE) { TOO_LARGE }
+                    output.write(buffer, 0, count)
+                }
+            } }
+            SourceDocument(name, parse(temp, ext))
+        } finally {
+            temp.delete()
         }
-
-        return if (paragraphs.isEmpty()) Result.Empty else Result.Success(paragraphs)
     }
 
-    private fun readRelevantEntries(
-        context: Context,
-        uri: Uri,
-        isPptx: Boolean
-    ): Map<String, String> {
-        val wanted = LinkedHashMap<String, String>()
-        var totalChars = 0
-
-        context.contentResolver.openInputStream(uri)?.use { raw ->
-            ZipInputStream(BufferedInputStream(raw)).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    val name = entry.name
-                    val interesting = if (isPptx) {
-                        name != null && PPT_SLIDE_ENTRY.matches(name)
-                    } else {
-                        name == "word/document.xml"
+    internal fun parse(file: File, ext: String): List<String> {
+        require(file.length() <= MAX_FILE) { TOO_LARGE }
+        var chars = 0
+        val blocks = ArrayList<String>()
+        fun append(raw: String) {
+            val text = raw.trim()
+            if (text.isBlank()) return
+            chars += text.length
+            require(chars <= 100_000 && blocks.size < 2000) { TOO_LARGE }
+            blocks += text
+        }
+        when (ext) {
+            "txt" -> {
+                require(file.length() <= 500_000) { TOO_LARGE }
+                decodeText(file.readBytes()).lineSequence().forEach(::append)
+            }
+            "docx", "pptx" -> ZipFile(file).use { zip ->
+                require(zip.size() <= 6000) { TOO_LARGE }
+                var remaining = MAX_XML
+                fun xml(path: String, visit: (XmlPullParser) -> Unit) {
+                    val entry = zip.getEntry(path) ?: error("缺少正文，文件可能已损坏或加密")
+                    require(entry.size in 0..remaining.toLong()) { TOO_LARGE }
+                    remaining -= entry.size.toInt()
+                    val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
+                    zip.getInputStream(entry).use { input ->
+                        parser.setInput(LimitedInput(input, entry.size), null)
+                        while (parser.nextToken() != XmlPullParser.END_DOCUMENT) {
+                            require(parser.eventType != XmlPullParser.DOCDECL) { "不支持含 DTD 的文档" }
+                            visit(parser)
+                        }
                     }
-                    if (interesting && name != null) {
-                        val content = zip.readBytes().toString(Charsets.UTF_8)
-                        totalChars += content.length
-                        wanted[name] = content
-                        if (totalChars > MAX_TOTAL_CHARS) break
+                }
+
+                val paths = if (ext == "docx") listOf("word/document.xml") else {
+                    val slides = mutableListOf<String>()
+                    val links = mutableMapOf<String, String>()
+                    xml("ppt/presentation.xml") { p ->
+                        if (p.eventType == XmlPullParser.START_TAG && p.name == "sldId") {
+                            for (i in 0 until p.attributeCount) {
+                                if (p.getAttributeName(i) == "id" && p.getAttributeNamespace(i).endsWith("/relationships")) {
+                                    slides += p.getAttributeValue(i)
+                                    require(slides.size <= 2000) { TOO_LARGE }
+                                }
+                            }
+                        }
                     }
-                    entry = zip.nextEntry
+                    xml("ppt/_rels/presentation.xml.rels") { p ->
+                        if (p.eventType == XmlPullParser.START_TAG && p.name == "Relationship") {
+                            val target = p.getAttributeValue(null, "Target").orEmpty().removePrefix("/ppt/")
+                            if (target.matches(Regex("slides/[^/]+\\.xml"))) {
+                                links[p.getAttributeValue(null, "Id")] = "ppt/$target"
+                            }
+                        }
+                    }
+                    slides.map { links[it] ?: error("幻灯片索引不完整") }
+                }
+                for (path in paths) {
+                    val paragraph = StringBuilder()
+                    var reading = false
+                    xml(path) { p ->
+                        when (p.eventType) {
+                            XmlPullParser.START_TAG -> when (p.name) {
+                                "t" -> reading = true
+                                "tab" -> paragraph.append('\t')
+                                "br", "cr" -> paragraph.append('\n')
+                            }
+                            XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.ENTITY_REF ->
+                                if (reading) paragraph.append(p.text.orEmpty())
+                            XmlPullParser.END_TAG -> when (p.name) {
+                                "t" -> reading = false
+                                "p" -> {
+                                    append(paragraph.toString())
+                                    paragraph.clear()
+                                }
+                            }
+                        }
+                        require(paragraph.length <= 100_000) { TOO_LARGE }
+                    }
                 }
             }
+            "doc", "ppt" -> {
+                require(file.length() <= 12 * 1024 * 1024) { "旧版 Office 文件最多支持 12 MB，请另存为新版格式" }
+                LegacyOffice(file.readBytes()).extract(ext, ::append)
+            }
+            else -> error("不支持此文档格式")
         }
-        return wanted
+        require(blocks.isNotEmpty()) { "没有可提取的文字。扫描件可使用拍照翻译" }
+        return blocks
     }
 
-    private fun parseWord(xml: String): List<String> {
-        if (xml.isEmpty()) return emptyList()
-        val paragraphs = ArrayList<String>()
-        for (rawParagraph in WORD_PARAGRAPH_BREAK.split(xml)) {
-            val text = WORD_TEXT.findAll(rawParagraph)
-                .joinToString(separator = "") { unescape(it.groupValues[1]) }
-                .trim()
-            if (text.isNotEmpty()) {
-                paragraphs.add(text.take(MAX_PARAGRAPH_CHARS))
-            }
-            if (paragraphs.size >= MAX_PARAGRAPHS) break
+    private class LimitedInput(private val input: InputStream, private var left: Long) : InputStream() {
+        override fun read(): Int = if (left <= 0) -1 else input.read().also { left-- }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) return -1
+            return input.read(b, off, minOf(left, len.toLong()).toInt()).also { if (it > 0) left -= it }
         }
-        return paragraphs
     }
 
-    private fun parsePowerPoint(entries: Map<String, String>): List<String> {
-        val ordered = entries.entries
-            .mapNotNull { entity ->
-                val index = PPT_SLIDE_ENTRY.find(entity.key)?.groupValues?.get(1)?.toIntOrNull()
-                if (index == null) null else index to entity.value
-            }
-            .sortedBy { it.first }
-
-        val paragraphs = ArrayList<String>()
-        for ((_, xml) in ordered) {
-            for (rawParagraph in PPT_PARAGRAPH_BREAK.split(xml)) {
-                val text = PPT_TEXT.findAll(rawParagraph)
-                    .joinToString(separator = "") { unescape(it.groupValues[1]) }
-                    .trim()
-                if (text.isNotEmpty()) {
-                    paragraphs.add(text.take(MAX_PARAGRAPH_CHARS))
-                }
-                if (paragraphs.size >= MAX_PARAGRAPHS) return paragraphs
-            }
-        }
-        return paragraphs
-    }
-
-    private fun unescape(value: String): String {
-        if (value.indexOf('&') < 0) return value
-        return value
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&#39;", "'")
-            .replace("&amp;", "&")
-    }
-
-    /** 把文档段落按字符预算合并成若干翻译块，尽量不切断段落。 */
-    fun chunkParagraphs(paragraphs: List<String>, budget: Int = 480): List<String> {
-        if (paragraphs.isEmpty()) return emptyList()
-        val chunks = ArrayList<String>()
-        val builder = StringBuilder()
-        for (paragraph in paragraphs) {
-            val candidate = if (builder.isEmpty()) paragraph else builder.toString() + "\n" + paragraph
-            if (candidate.length > budget && builder.isNotEmpty()) {
-                chunks.add(builder.toString())
-                builder.setLength(0)
-                builder.append(paragraph)
-            } else {
-                builder.setLength(0)
-                builder.append(candidate)
-            }
-        }
-        if (builder.isNotEmpty()) chunks.add(builder.toString())
-        return chunks
-    }
-
-    fun queryDisplayName(context: Context, uri: Uri): String {
-        runCatching {
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIndex >= 0 && cursor.moveToFirst()) {
-                    val name = cursor.getString(nameIndex)
-                    if (!name.isNullOrBlank()) return name
-                }
-            }
-        }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "未命名文档"
+    private fun decodeText(bytes: ByteArray): String {
+        val bom = (bytes.getOrNull(0)?.toInt()?.and(255) ?: 0) * 256 +
+            (bytes.getOrNull(1)?.toInt()?.and(255) ?: 0)
+        fun decode(charset: Charset) = charset.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+        return try {
+            if (bom == 0xfffe || bom == 0xfeff) decode(Charsets.UTF_16) else decode(Charsets.UTF_8)
+        } catch (e: CharacterCodingException) {
+            decode(Charset.forName("GB18030"))
+        }.removePrefix("\uFEFF").also { require('\u0000' !in it) { "无法读取编码，请另存为 UTF-8" } }
     }
 }
