@@ -16,13 +16,8 @@ class VoskStreamingRecognizerTest {
     }
 
     @Test
-    fun ignoreDuplicateFinals() {
-        assertNull(
-            VoskStreamingRecognizer.nextFinalEvent(
-                json = "{\"text\":\"ありがとうございます\"}",
-                lastFinal = "ありがとうございます"
-            )
-        )
+    fun avoidDuplicatePartialChurn() {
+        assertNull(VoskStreamingRecognizer.nextPartialEvent("""{"partial":"今日は"}""", "今日は"))
     }
 
     @Test
@@ -30,8 +25,7 @@ class VoskStreamingRecognizerTest {
         assertNull(
             VoskStreamingRecognizer.nextPartialEvent(
                 json = "{\"partial\":\"   \"}",
-                lastPartial = "",
-                lastFinal = ""
+                lastPartial = ""
             )
         )
     }

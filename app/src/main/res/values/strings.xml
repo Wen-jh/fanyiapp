@@ -33,6 +33,12 @@
     <string name="subtitles">字幕</string>
     <string name="direction_short">日语 → 中文</string>
     <string name="chinese_only">仅中文</string>
+    <string name="bilingual">双语</string>
+    <string name="caption_size">字号</string>
+    <string name="caption_controls">显示或隐藏字幕控制</string>
+    <string name="wait_for_sentence">整句优先</string>
+    <string name="wait_for_sentence_hint">默认先显示较稳定的片段，再用整句修正。开启后会多等一会儿，减少译文变动。</string>
+    <string name="caption_guide">轻点字幕切换双语、调整字号或停止，拖动可移动。字幕会自动隐藏，也可从通知栏停止。</string>
     <string name="stop">停止</string>
     <string name="direction">日语 → 简体中文</string>
     <string name="subtitle_hint">音频在本机识别，不保存录音。悬浮字幕可拖动，也可切换为仅显示中文。</string>

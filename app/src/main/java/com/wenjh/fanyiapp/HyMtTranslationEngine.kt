@@ -28,11 +28,14 @@ internal class HyMtTranslationEngine(
             progress(index + 1, parts.size)
             val target = pair.target
             val source = pair.source.takeUnless { it.code == "auto" }?.promptName
-            val limit = if (live) 96 else 384
+            val caption = live && pair == LanguagePair.subtitles
+            val limit = if (caption) (part.text.length * 2 + 16).coerceIn(32, 96) else if (live) 96 else 384
             fun matches(value: String) = HyMtLanguageSupport.outputMatchesTarget(value, target.code, part.text)
-            val prompt = HyMtPromptBuilder.build(part.text, source, target.promptName)
+            val prompt = if (caption) "将以下日语翻译成简体中文，只输出译文。\n\n${part.text}"
+                else HyMtPromptBuilder.build(part.text, source, target.promptName)
             var output = HyMtResultParser.clean(inference.generate(prompt, limit))
-            if (!matches(output) && (!live || output.isEmpty())) {
+            if (!matches(output) && (!live || output.isEmpty() || caption)) {
+                currentCoroutineContext().ensureActive()
                 val strict = HyMtPromptBuilder.buildStrict(part.text, target.promptName, target.uiLabel)
                 val retry = HyMtResultParser.clean(inference.generate(strict, limit))
                 if (retry.isNotEmpty()) output = retry
@@ -40,7 +43,12 @@ internal class HyMtTranslationEngine(
             check(output.isNotBlank()) { "模型没有返回译文，请缩短原文并重试" }
             if (!matches(output)) uncertain = true
             val result = if (target.code == "zh") simplify(output) else output
-            TranslatedSegment(result, part.breakType)
+            val clean = if (caption) result.lineSequence().map(String::trim).filter(String::isNotEmpty)
+                .fold(mutableListOf<String>()) { lines, line ->
+                    if (lines.lastOrNull() != line) lines.add(line)
+                    lines
+                }.joinToString("\n") else result
+            TranslatedSegment(clean, part.breakType)
         }
         Translation(mergeTranslatedSegments(translated), uncertain)
     }

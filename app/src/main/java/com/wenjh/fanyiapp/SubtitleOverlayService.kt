@@ -1,6 +1,7 @@
 package com.wenjh.fanyiapp
 
 import android.app.*
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
@@ -25,6 +26,7 @@ internal data class SubtitleState(
 
 class SubtitleOverlayService : Service() {
     companion object {
+        const val WAIT_FOR_SENTENCE = "wait_for_sentence"
         const val PROJECTION = "projection"
         const val MICROPHONE = "microphone"
         const val OPEN_SUBTITLES = "open_subtitles"
@@ -42,6 +44,11 @@ class SubtitleOverlayService : Service() {
     private var stopping = false
     private val callback = object : MediaProjection.Callback() {
         override fun onStop() = finishSession("设备音频授权已结束")
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay?.resize()
     }
 
     override fun onBind(intent: Intent?) = null
@@ -74,7 +81,9 @@ class SubtitleOverlayService : Service() {
                 try {
                     translator.prepare { message -> scope.launch { status(message) } }
                     status("正在加载日语识别模型")
+                    val waitForSentence = intent.getBooleanExtra(WAIT_FOR_SENTENCE, false)
                     val pipeline = IncrementalTranslationPipeline(this,
+                        previewEnabled = !waitForSentence,
                         translate = { text ->
                             val translation = translator.translate(text, LanguagePair.subtitles, live = true)
                             if (translation.uncertain) error("请核对译文")
@@ -84,9 +93,11 @@ class SubtitleOverlayService : Service() {
                             mutable.value = mutable.value.copy(original = ja, translation = zh, message = "正在翻译")
                             overlay?.render(ja, zh)
                         },
-                        failed = { status("本句未能翻译，继续听取下一句") }
+                        failed = {
+                            mutable.value = mutable.value.copy(message = "本句未能翻译，继续听取下一句")
+                        }
                     )
-                    capture(mic, projection, pipeline)
+                    capture(mic, projection, pipeline, waitForSentence)
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
@@ -103,25 +114,25 @@ class SubtitleOverlayService : Service() {
 
     private fun status(message: String) {
         if (stopping) return
-        mutable.value = mutable.value.copy(message = message)
+        mutable.value = mutable.value.copy(message = message, original = "", translation = "")
         overlay?.render("", message)
     }
 
-    private suspend fun capture(mic: Boolean, grant: MediaProjection?, pipeline: IncrementalTranslationPipeline) =
+    private suspend fun capture(mic: Boolean, grant: MediaProjection?, pipeline: IncrementalTranslationPipeline, waitForSentence: Boolean) =
         withContext(Dispatchers.IO) {
             val dir = modelLock.withLock {
                 val job = currentCoroutineContext()
                 VoskModelManager.prepareModel(applicationContext) { job.ensureActive() }
             }
             ensureActive()
-            VoskStreamingRecognizer(dir, 16000f).use { recognizer ->
+            VoskStreamingRecognizer(dir, 16000f, waitForSentence).use { recognizer ->
                 ensureActive()
                 val source = PlaybackCaptureAudioSource.create(applicationContext, if (mic) null else checkNotNull(grant))
                 try {
                     source.start()
                     val listening = if (mic) "正在听取麦克风" else "正在听取设备音频"
                     withContext(Dispatchers.Main) { status(listening) }
-                    val buffer = ShortArray(1600)
+                    val buffer = ShortArray(800) // 50 ms of mono PCM
                     var lastAudio = SystemClock.elapsedRealtime()
                     var silent = false
                     var lastPermissionCheck = lastAudio
@@ -146,10 +157,8 @@ class SubtitleOverlayService : Service() {
                             }
                         }
                         val event = recognizer.accept(buffer, count) ?: continue
-                        withContext(Dispatchers.Main) {
-                            overlay?.preview(event.text)
-                            pipeline.offer(event, now)
-                        }
+                        // A busy overlay must not stall the AudioRecord reader.
+                        scope.launch { pipeline.offer(event, now) }
                     }
                 } finally {
                     source.stop()

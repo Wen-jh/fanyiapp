@@ -67,4 +67,14 @@
         <item name="iconGravity">textEnd</item>
         <item name="iconPadding">3dp</item>
     </style>
+    <style name="CaptionAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minWidth">68dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">#BCF4E6</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
 </resources>

@@ -12,11 +12,16 @@
                 android:minHeight="48dp" android:text="@string/microphone" android:textSize="16sp"/>
         </RadioGroup>
         <TextView style="@style/Body" android:id="@+id/audioHint" android:layout_marginTop="8dp"/>
+        <CheckBox android:id="@+id/waitForSentence" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="48dp"
+            android:text="@string/wait_for_sentence" android:textSize="16sp" android:layout_marginTop="8dp"/>
+        <TextView style="@style/Body" android:text="@string/wait_for_sentence_hint"/>
         <Button style="@style/Quiet" android:id="@+id/grant" android:text="@string/overlay_permission"/>
     </LinearLayout>
     <Button style="@style/Action" android:id="@+id/start" android:text="@string/start_subtitles" />
     <LinearLayout style="@style/Card" android:background="@drawable/bg_translation">
         <TextView style="@style/Body" android:id="@+id/state" android:paddingVertical="8dp" />
+        <TextView style="@style/Body" android:text="@string/caption_guide" android:layout_marginBottom="6dp"/>
         <TextView style="@style/Body" android:id="@+id/liveSource" android:layout_marginTop="6dp" />
         <TextView style="@style/Heading" android:id="@+id/liveTarget" android:layout_marginVertical="8dp" />
     </LinearLayout>
