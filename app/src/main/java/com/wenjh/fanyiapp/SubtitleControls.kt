@@ -5,15 +5,20 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import com.wenjh.fanyiapp.databinding.SubtitleControlsBinding
 
 internal class SubtitleControls(private val host: AppCompatActivity, private val ui: SubtitleControlsBinding) {
+    private var downloading = false
     private val requestAudio = host.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) begin() else ui.state.text = "需授予录音权限，才能读取所选音频。"
     }
@@ -33,6 +38,33 @@ internal class SubtitleControls(private val host: AppCompatActivity, private val
         ui.audioMode.setOnCheckedChangeListener { _, _ -> hint() }
         hint()
         ui.grant.setOnClickListener { overlay() }
+        refreshEngineStatus()
+        ui.prepareFast.setOnClickListener {
+            host.lifecycleScope.launch {
+                if (downloading) return@launch
+                val connectivity = host.getSystemService(ConnectivityManager::class.java)
+                val wifi = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                if (!wifi) {
+                    ui.engineInfo.text = "请先连接 Wi-Fi，再下载快速字幕语言包。"
+                    return@launch
+                }
+                downloading = true
+                ui.prepareFast.isEnabled = false
+                ui.start.isEnabled = false
+                ui.engineInfo.text = "正在通过 Wi-Fi 下载语言包（可能需要数十 MB）…"
+                try {
+                    MlKitSubtitleTranslator().use { it.downloadOnWifi() }
+                    ui.engineInfo.text = "快速引擎已安装：字幕优先本机轻量翻译（由 Google Translate 提供）。"
+                } catch (_: Exception) {
+                    ui.engineInfo.text = "下载未完成。请检查 Wi-Fi、Google 服务和存储空间；仍可使用 Hy-MT。"
+                } finally {
+                    downloading = false
+                    ui.prepareFast.isEnabled = !SubtitleOverlayService.state.value.active
+                    ui.start.isEnabled = true
+                }
+            }
+        }
         ui.start.setOnClickListener {
             when {
                 SubtitleOverlayService.state.value.active ->
@@ -41,6 +73,19 @@ internal class SubtitleControls(private val host: AppCompatActivity, private val
                 host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                     requestAudio.launch(Manifest.permission.RECORD_AUDIO)
                 else -> begin()
+            }
+        }
+    }
+
+    private fun refreshEngineStatus() {
+        host.lifecycleScope.launch {
+            val ready = try {
+                MlKitSubtitleTranslator().use { it.readyOffline() }
+            } catch (_: Exception) { false } catch (_: LinkageError) { false }
+            ui.engineInfo.text = if (ready) {
+                "快速模式已就绪：优先使用已下载的端侧语言包。"
+            } else {
+                "尚未安装快速语言包，默认使用原 Hy-MT；可在有 Wi-Fi 时预下载。"
             }
         }
     }
@@ -76,6 +121,8 @@ internal class SubtitleControls(private val host: AppCompatActivity, private val
         start.text = if (state.active) "停止字幕" else "开始实时字幕"
         playback.isEnabled = !state.active
         mic.isEnabled = !state.active
+        prepareFast.isEnabled = !state.active && !downloading
+        start.isEnabled = !downloading
         if (state.active) audioMode.check(if (state.mic) mic.id else playback.id)
         ui.state.text = state.message
         liveSource.isVisible = state.original.isNotEmpty()

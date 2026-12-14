@@ -14,6 +14,15 @@
         <TextView style="@style/Body" android:id="@+id/audioHint" android:layout_marginTop="8dp"/>
         <Button style="@style/Quiet" android:id="@+id/grant" android:text="@string/overlay_permission"/>
     </LinearLayout>
+    <LinearLayout style="@style/Card" android:layout_marginTop="8dp">
+        <TextView style="@style/Heading" android:text="字幕翻译引擎" android:textSize="17sp" />
+        <TextView style="@style/Body" android:id="@+id/engineInfo"
+            android:text="正在检查轻量离线字幕模型…" android:layout_marginTop="6dp" />
+        <Button style="@style/Quiet" android:id="@+id/prepareFast"
+            android:text="预下载快速字幕模型（仅 Wi-Fi）" />
+        <TextView style="@style/Body" android:textSize="12sp"
+            android:text="下载后无需联网即可翻译；由 Google Translate 提供自动翻译。未安装时自动使用原 Hy-MT。日译中质量和延迟因手机而异。" />
+    </LinearLayout>
     <Button style="@style/Action" android:id="@+id/start" android:text="@string/start_subtitles" />
     <LinearLayout style="@style/Card" android:background="@drawable/bg_translation">
         <TextView style="@style/Body" android:id="@+id/state" android:paddingVertical="8dp" />

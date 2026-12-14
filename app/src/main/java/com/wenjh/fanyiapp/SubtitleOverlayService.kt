@@ -8,6 +8,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.provider.Settings
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.*
@@ -72,21 +73,52 @@ class SubtitleOverlayService : Service() {
             mutable.value = SubtitleState(true, "正在准备离线字幕", mic = mic)
             scope.launch {
                 try {
-                    translator.prepare { message -> scope.launch { status(message) } }
-                    status("正在加载日语识别模型")
-                    val pipeline = IncrementalTranslationPipeline(this,
-                        translate = { text ->
-                            val translation = translator.translate(text, LanguagePair.subtitles, live = true)
-                            if (translation.uncertain) error("请核对译文")
-                            translation.text
-                        },
-                        display = { ja, zh ->
-                            mutable.value = mutable.value.copy(original = ja, translation = zh, message = "正在翻译")
-                            overlay?.render(ja, zh)
-                        },
-                        failed = { status("本句未能翻译，继续听取下一句") }
-                    )
-                    capture(mic, projection, pipeline)
+                    // Never load the 462 MB general-purpose LLM if the optional
+                    // small offline subtitle backend is already installed.
+                    val candidate = try { MlKitSubtitleTranslator() } catch (_: LinkageError) { null }
+                    val fastReady = try { candidate?.readyOffline() == true } catch (_: Exception) { false }
+                    val fast = if (fastReady) candidate else null
+                    if (fast == null) {
+                        candidate?.close()
+                        status("轻量字幕模型未安装，正在使用 Hy-MT 兼容模式")
+                        translator.prepare { message -> scope.launch { status(message) } }
+                    } else {
+                        status("已启用轻量离线字幕引擎（Google Translate）")
+                    }
+                    overlay?.setGoogleAttribution(fast != null)
+                    try {
+                        status(if (fast != null) "正在加载日语识别模型 · 快速模式" else "正在加载日语识别模型 · 兼容模式")
+                        val pipeline = IncrementalTranslationPipeline(this,
+                            translate = { text ->
+                                if (fast != null) {
+                                    val output = ChineseTextNormalizer.toSimplified(applicationContext, fast.translate(text))
+                                    check(HyMtLanguageSupport.outputMatchesTarget(output, "zh", text)) {
+                                        "轻量字幕引擎返回了非中文结果"
+                                    }
+                                    output
+                                } else {
+                                    val translation = translator.translate(text, LanguagePair.subtitles, live = true)
+                                    if (translation.uncertain) error("请核对译文")
+                                    translation.text
+                                }
+                            },
+                            display = { ja, zh ->
+                                mutable.value = mutable.value.copy(original = ja, translation = zh)
+                                overlay?.render(ja, zh)
+                            },
+                            failed = { status("本句未能翻译，继续听取下一句") },
+                            timing = { inferenceMs, asrToDisplayMs, final ->
+                                Log.i("SubtitleLatency", "engine=${if (fast != null) "mlkit" else "hymt"}" +
+                                    " final=$final translationMs=$inferenceMs asrToDisplayMs=$asrToDisplayMs")
+                                if (final) mutable.value = mutable.value.copy(
+                                    message = "${if (fast != null) "快速离线" else "Hy-MT"} · 翻译 ${inferenceMs} ms，识别结果→字幕 ${asrToDisplayMs} ms"
+                                )
+                            }
+                        )
+                        capture(mic, projection, pipeline)
+                    } finally {
+                        fast?.close()
+                    }
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
@@ -148,7 +180,7 @@ class SubtitleOverlayService : Service() {
                         val event = recognizer.accept(buffer, count) ?: continue
                         withContext(Dispatchers.Main) {
                             overlay?.preview(event.text)
-                            pipeline.offer(event, now)
+                            pipeline.offer(event, SystemClock.elapsedRealtime())
                         }
                     }
                 } finally {

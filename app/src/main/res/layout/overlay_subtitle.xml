@@ -14,4 +14,8 @@
         android:gravity="center" android:textColor="#CADDDC" android:layout_marginBottom="4dp"/>
     <TextView android:id="@+id/translated" style="@style/Heading" android:maxLines="4"
         android:gravity="center" android:textColor="#FFFFFF" android:textSize="19sp" />
+    <TextView android:id="@+id/googleAttribution" style="@style/Body"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:text="Powered by Google Translate"
+        android:textSize="11sp" android:textColor="#CADDDC" android:visibility="gone" />
 </LinearLayout>

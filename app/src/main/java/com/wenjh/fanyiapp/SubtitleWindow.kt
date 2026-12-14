@@ -74,5 +74,9 @@ internal class SubtitleWindow(context: Context, stop: () -> Unit) {
         views.translated.text = zh
     }
 
+    fun setGoogleAttribution(enabled: Boolean) {
+        views.googleAttribution.isVisible = enabled
+    }
+
     fun close() { runCatching { wm.removeViewImmediate(views.root) } }
 }

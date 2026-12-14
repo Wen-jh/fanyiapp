@@ -7,8 +7,12 @@ tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/34.0.0"
 "$tools/zipalign" -c 4 "$apk"
 permissions=$("$tools/aapt" dump permissions "$apk")
 printf '%s\n' "$permissions"
-if grep -Eq 'android.permission.(INTERNET|ACCESS_NETWORK_STATE)' <<<"$permissions"; then
-  echo 'Unexpected network permission' >&2
+if ! grep -q 'android.permission.INTERNET' <<<"$permissions"; then
+  echo 'Expected INTERNET for explicit fast-model download' >&2
+  exit 1
+fi
+if ! grep -q 'android.permission.ACCESS_NETWORK_STATE' <<<"$permissions"; then
+  echo 'Expected ACCESS_NETWORK_STATE for Wi-Fi-only model download' >&2
   exit 1
 fi
 python3 - "$apk" <<'PY'
